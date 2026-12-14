@@ -1,0 +1,57 @@
+name: CyBSSRDF CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  cpu-headless:
+    name: Headless CPU-Only (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ ubuntu-latest, windows-latest ]
+    steps:
+      - name: Checkout CyBSSRDF
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          path: CyBSSRDF
+
+      - name: Checkout CyNNL 0.4.0
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          repository: MrMybal/CyNNL
+          ref: e2d1a90b2505ab5409361ef04d010060493e0131
+          path: CyNNL
+
+      - name: Set up MSVC for Ninja
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+
+      - name: Configure (CPU-only headless)
+        shell: bash
+        run: |
+          cmake -S CyBSSRDF -B build-cpu -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCYBSSRDF_ENABLE_VULKAN=OFF \
+            -DCYBSSRDF_BUILD_TESTS=ON \
+            -DCYBSSRDF_BUILD_CLI=ON \
+            -DCYBSSRDF_WARNINGS_AS_ERRORS=ON \
+            -DCYNNL_DIR=CyNNL
+
+      - name: Build
+        shell: bash
+        run: cmake --build build-cpu --parallel
+
+      - name: Test (cybssrdf-tests-cpu)
+        shell: bash
+        run: ctest --test-dir build-cpu --output-on-failure
+
+      - name: Smoke-test cybssrdf-bake CLI (CPU)
+        shell: bash
+        run: |
+          ./build-cpu/cybssrdf-bake --backend cpu --preset tiny --material skin --steps 8 --batch 64 --output build-cpu/smoke.cybssrdf

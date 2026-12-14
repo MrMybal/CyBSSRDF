@@ -1,0 +1,1165 @@
+{
+  "schemaVersion": 1,
+  "name": "CyBSSRDF",
+  "version": "0.1.0",
+  "defaultLocale": "en",
+  "locales": [
+    {
+      "code": "en",
+      "label": "English"
+    },
+    {
+      "code": "fr",
+      "label": "Français"
+    }
+  ],
+  "aliases": {},
+  "pages": [
+    {
+      "id": "bake",
+      "title": "Bake a material model",
+      "description": "Train from random walks, adjust the sampling budget and save a model.",
+      "section": "Getting started",
+      "parent": "overview",
+      "order": 2,
+      "revision": "1",
+      "locale": "en",
+      "html": "<h2 id=\"first\">Make a small file<a class=\"heading-anchor\" href=\"#/en/bake/first\" aria-label=\"Link to Make a small file\">#</a></h2><p>After the <a href=\"#/en/build/cpu\">CPU build</a>, run the command below from the repository root. The eight updates exercise the pipeline. Use a longer training run before judging image quality.</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>sh</span><button type=\"button\" data-copy-code>Copy</button></div><pre><code class=\"language-bash\"><span class=\"code-line\" id=\"L1\" data-line=\"1\">./build/cpu-release/cybssrdf-bake <span class=\"token parameter variable\">--backend</span> cpu <span class=\"token parameter variable\">--preset</span> tiny <span class=\"token parameter variable\">--material</span> skin <span class=\"token parameter variable\">--steps</span> <span class=\"token number\">8</span> <span class=\"token parameter variable\">--batch</span> <span class=\"token number\">64</span> <span class=\"token parameter variable\">--output</span> build/cpu-release/smoke.cybssrdf</span></code></pre></div><p>Read the selected device, loss and saved path in the terminal. With 64 examples per step and 32 paths per example, this run traces 16,384 paths. <a href=\"#/en/cpu/example\">Load the file in C++</a>.</p>\n<h2 id=\"options\">Adjust the training budget<a class=\"heading-anchor\" href=\"#/en/bake/options\" aria-label=\"Link to Adjust the training budget\">#</a></h2><table>\n<thead>\n<tr>\n<th>Option</th>\n<th>Default</th>\n<th>Effect</th>\n</tr>\n</thead>\n<tbody><tr>\n<td><code>--backend</code></td>\n<td><code>auto</code></td>\n<td>Attempts GPU when compiled in, then falls back to CPU. Force <code>cpu</code> or <code>gpu</code> for comparisons.</td>\n</tr>\n<tr>\n<td><code>--preset</code></td>\n<td><code>balanced</code></td>\n<td>Hidden layers are <code>tiny</code> 2 × 16, <code>balanced</code> 2 × 32 or <code>ultra</code> 3 × 48.</td>\n</tr>\n<tr>\n<td><code>--material</code></td>\n<td><code>universal</code></td>\n<td>Train across materials or select <code>skin</code>, <code>wax</code>, <code>marble</code>, <code>jade</code> or <code>leaf</code>.</td>\n</tr>\n<tr>\n<td><code>--steps</code></td>\n<td>400</td>\n<td>Number of optimizer updates</td>\n</tr>\n<tr>\n<td><code>--batch</code></td>\n<td>4096</td>\n<td>Examples per update</td>\n</tr>\n<tr>\n<td><code>--walks</code></td>\n<td>32</td>\n<td>Random paths per example. Raising it reduces target noise at additional cost.</td>\n</tr>\n<tr>\n<td><code>--lr</code></td>\n<td>0.003</td>\n<td>Adam learning rate</td>\n</tr>\n<tr>\n<td><code>--seed</code></td>\n<td>42</td>\n<td>Seed for repeating a run on the same backend</td>\n</tr>\n<tr>\n<td><code>--device</code></td>\n<td>empty</td>\n<td>Match part of the Vulkan device name</td>\n</tr>\n<tr>\n<td><code>--output</code> or <code>-o</code></td>\n<td><code>model.cybssrdf</code></td>\n<td>Write to a path in an existing writable directory</td>\n</tr>\n</tbody></table>\n<h2 id=\"gpu\">Train with Vulkan<a class=\"heading-anchor\" href=\"#/en/bake/gpu\" aria-label=\"Link to Train with Vulkan\">#</a></h2><div class=\"code-block\"><div class=\"code-toolbar\"><span>sh</span><button type=\"button\" data-copy-code>Copy</button></div><pre><code class=\"language-bash\"><span class=\"code-line\" id=\"code-2-L1\" data-line=\"1\">./build/vk-release/cybssrdf-bake <span class=\"token parameter variable\">--backend</span> gpu <span class=\"token parameter variable\">--preset</span> balanced <span class=\"token parameter variable\">--material</span> skin <span class=\"token parameter variable\">--steps</span> <span class=\"token number\">400</span> <span class=\"token parameter variable\">--batch</span> <span class=\"token number\">4096</span> <span class=\"token parameter variable\">--walks</span> <span class=\"token number\">32</span> <span class=\"token parameter variable\">--output</span> skin.cybssrdf</span></code></pre></div><p>This requests 52,428,800 paths. Use <code>--device</code> to select a GPU on a multi-adapter system. For CPU training, change both the executable directory and the backend. A smaller batch lowers working memory. Check the effect on convergence before reducing the number of steps.</p>\n<h2 id=\"api\">Train inside an application<a class=\"heading-anchor\" href=\"#/en/bake/api\" aria-label=\"Link to Train inside an application\">#</a></h2><p>Include <code>&lt;cybssrdf/bake/baker.hpp&gt;</code> and pass a <code>BakeConfig</code> to <code>bakeModel</code>. On success, <code>BakeResult</code> contains <code>model</code> and <code>stats</code>. Inspect <code>stats.usedBackend</code> and <code>stats.finalBreakdown</code> to separate a device fallback from a training problem. Use <code>saveModelToFile</code> from <code>&lt;cybssrdf/core/serializer.hpp&gt;</code> and check its returned status.</p>\n",
+      "text": "Make a small file # After the CPU build , run the command below from the repository root. The eight updates exercise the pipeline. Use a longer training run before judging image quality. sh Copy ./build/cpu-release/cybssrdf-bake --backend cpu --preset tiny --material skin --steps 8 --batch 64 --output build/cpu-release/smoke.cybssrdf Read the selected device, loss and saved path in the terminal. With 64 examples per step and 32 paths per example, this run traces 16,384 paths. Load the file in C++ . Adjust the training budget # Option Default Effect --backend auto Attempts GPU when compiled in, then falls back to CPU. Force cpu or gpu for comparisons. --preset balanced Hidden layers are tiny 2 × 16, balanced 2 × 32 or ultra 3 × 48. --material universal Train across materials or select skin , wax , marble , jade or leaf . --steps 400 Number of optimizer updates --batch 4096 Examples per update --walks 32 Random paths per example. Raising it reduces target noise at additional cost. --lr 0.003 Adam learning rate --seed 42 Seed for repeating a run on the same backend --device empty Match part of the Vulkan device name --output or -o model.cybssrdf Write to a path in an existing writable directory Train with Vulkan # sh Copy ./build/vk-release/cybssrdf-bake --backend gpu --preset balanced --material skin --steps 400 --batch 4096 --walks 32 --output skin.cybssrdf This requests 52,428,800 paths. Use --device to select a GPU on a multi-adapter system. For CPU training, change both the executable directory and the backend. A smaller batch lowers working memory. Check the effect on convergence before reducing the number of steps. Train inside an application # Include <cybssrdf/bake/baker.hpp> and pass a BakeConfig to bakeModel . On success, BakeResult contains model and stats . Inspect stats.usedBackend and stats.finalBreakdown to separate a device fallback from a training problem. Use saveModelToFile from <cybssrdf/core/serializer.hpp> and check its returned status. ./build/cpu-release/cybssrdf-bake --backend cpu --preset tiny --material skin --steps 8 --batch 64 --output build/cpu-release/smoke.cybssrdf ./build/vk-release/cybssrdf-bake --backend gpu --preset balanced --material skin --steps 400 --batch 4096 --walks 32 --output skin.cybssrdf",
+      "headings": [
+        {
+          "id": "first",
+          "text": "Make a small file",
+          "level": 2
+        },
+        {
+          "id": "options",
+          "text": "Adjust the training budget",
+          "level": 2
+        },
+        {
+          "id": "gpu",
+          "text": "Train with Vulkan",
+          "level": 2
+        },
+        {
+          "id": "api",
+          "text": "Train inside an application",
+          "level": 2
+        }
+      ],
+      "anchors": [
+        "L1",
+        "code-2-L1"
+      ],
+      "searchSections": [
+        {
+          "anchor": "first",
+          "start": 20,
+          "end": 503
+        },
+        {
+          "anchor": "options",
+          "start": 533,
+          "end": 1210
+        },
+        {
+          "anchor": "gpu",
+          "start": 1231,
+          "end": 1646
+        },
+        {
+          "anchor": "api",
+          "start": 1677,
+          "end": 1990
+        }
+      ],
+      "languages": [
+        "bash"
+      ],
+      "code": "./build/cpu-release/cybssrdf-bake --backend cpu --preset tiny --material skin --steps 8 --batch 64 --output build/cpu-release/smoke.cybssrdf\n./build/vk-release/cybssrdf-bake --backend gpu --preset balanced --material skin --steps 400 --batch 4096 --walks 32 --output skin.cybssrdf",
+      "assets": [],
+      "links": [
+        "#/en/build/cpu",
+        "#/en/cpu/example"
+      ],
+      "kind": "guide"
+    },
+    {
+      "id": "build",
+      "title": "Build the library and tools",
+      "description": "Set up CyNNL, select a CMake preset and locate the resulting executables.",
+      "section": "Getting started",
+      "parent": "overview",
+      "order": 1,
+      "revision": "1",
+      "locale": "en",
+      "html": "<h2 id=\"source\">Get the sources<a class=\"heading-anchor\" href=\"#/en/build/source\" aria-label=\"Link to Get the sources\">#</a></h2><p>Use CMake 3.23 or newer, Ninja, a C compiler and a C++20 compiler. On Windows, open an x64 developer shell for Visual Studio. In a new parent directory, put the two repositories side by side. These commands select the CyNNL 0.4.0 revision used by the project.</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>sh</span><button type=\"button\" data-copy-code>Copy</button></div><pre><code class=\"language-bash\"><span class=\"code-line\" id=\"L1\" data-line=\"1\"><span class=\"token function\">git</span> clone https://github.com/MrMybal/CyNNL.git</span><span class=\"code-line\" id=\"L2\" data-line=\"2\"><span class=\"token function\">git</span> <span class=\"token parameter variable\">-C</span> CyNNL checkout <span class=\"token parameter variable\">--detach</span> e2d1a90b2505ab5409361ef04d010060493e0131</span><span class=\"code-line\" id=\"L3\" data-line=\"3\"><span class=\"token function\">git</span> clone https://github.com/MrMybal/CyBSSRDF.git</span><span class=\"code-line\" id=\"L4\" data-line=\"4\"><span class=\"token builtin class-name\">cd</span> CyBSSRDF</span></code></pre></div><p>If CyNNL already lives elsewhere, append <code>-DCYNNL_DIR=/path/to/CyNNL</code> to the configure command. Without a source tree, CMake looks for a CyNNL 0.4 package. Use the source checkout for the Vulkan instructions below.</p>\n<h2 id=\"cpu\">Build for CPU<a class=\"heading-anchor\" href=\"#/en/build/cpu\" aria-label=\"Link to Build for CPU\">#</a></h2><div class=\"code-block\"><div class=\"code-toolbar\"><span>sh</span><button type=\"button\" data-copy-code>Copy</button></div><pre><code class=\"language-bash\"><span class=\"code-line\" id=\"code-2-L1\" data-line=\"1\">cmake <span class=\"token parameter variable\">--preset</span> cpu-release</span><span class=\"code-line\" id=\"code-2-L2\" data-line=\"2\">cmake <span class=\"token parameter variable\">--build</span> <span class=\"token parameter variable\">--preset</span> cpu-release <span class=\"token parameter variable\">--parallel</span></span><span class=\"code-line\" id=\"code-2-L3\" data-line=\"3\">ctest <span class=\"token parameter variable\">--preset</span> cpu-release</span></code></pre></div><p>Run <code>./build/cpu-release/cybssrdf-bake --help</code> to list the training options. The CPU build needs neither Vulkan nor a shader compiler. For symbols and assertions, configure and build <code>cpu-debug</code>, then run <code>ctest --test-dir build/cpu-debug --output-on-failure</code>.</p>\n<h2 id=\"gpu\">Build for Vulkan<a class=\"heading-anchor\" href=\"#/en/build/gpu\" aria-label=\"Link to Build for Vulkan\">#</a></h2><p>Use a Vulkan 1.3 or 1.4 driver and Slang. CyNNL can resolve <code>slangc</code> from PATH or fetch its pinned compiler on supported platforms. For a local compiler, add <code>-DCYNNL_SLANGC_PATH=/path/to/slangc</code> at configuration time.</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>sh</span><button type=\"button\" data-copy-code>Copy</button></div><pre><code class=\"language-bash\"><span class=\"code-line\" id=\"code-3-L1\" data-line=\"1\">cmake <span class=\"token parameter variable\">--preset</span> vk-release</span><span class=\"code-line\" id=\"code-3-L2\" data-line=\"2\">cmake <span class=\"token parameter variable\">--build</span> <span class=\"token parameter variable\">--preset</span> vk-release <span class=\"token parameter variable\">--parallel</span></span><span class=\"code-line\" id=\"code-3-L3\" data-line=\"3\">ctest <span class=\"token parameter variable\">--preset</span> vk-release</span></code></pre></div><p>The default Vulkan build embeds the compiled programs. To ship separate files, see <a href=\"#/en/vulkan/external\">external SPIR-V</a>. Run the <a href=\"#/en/bake/gpu\">baker</a> or <a href=\"#/en/compare/run\">benchmark</a> from the CyBSSRDF root.</p>\n<h2 id=\"link\">Link a host application<a class=\"heading-anchor\" href=\"#/en/build/link\" aria-label=\"Link to Link a host application\">#</a></h2><p>For a CPU application that already defines the target <code>renderer</code>, place the library under <code>external/CyBSSRDF</code> and CyNNL under <code>external/CyNNL</code>. Set the Vulkan option before adding the library.</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>cmake</span><button type=\"button\" data-copy-code>Copy</button></div><pre><code class=\"language-cmake\"><span class=\"code-line\" id=\"code-4-L1\" data-line=\"1\"><span class=\"token keyword\">set</span><span class=\"token punctuation\">(</span>CYBSSRDF_ENABLE_VULKAN <span class=\"token boolean\">OFF</span> <span class=\"token variable\">CACHE</span> BOOL <span class=\"token string\">\"\"</span><span class=\"token punctuation\">)</span></span><span class=\"code-line\" id=\"code-4-L2\" data-line=\"2\"><span class=\"token keyword\">add_subdirectory</span><span class=\"token punctuation\">(</span>external/CyBSSRDF<span class=\"token punctuation\">)</span></span><span class=\"code-line\" id=\"code-4-L3\" data-line=\"3\"><span class=\"token keyword\">target_link_libraries</span><span class=\"token punctuation\">(</span>renderer <span class=\"token namespace\">PRIVATE</span> <span class=\"token inserted class-name\">cybssrdf::core</span><span class=\"token punctuation\">)</span></span></code></pre></div><p>Link <code>cybssrdf::bake</code> to train in-process. Enable Vulkan and link <code>cybssrdf::vk</code> for GPU evaluation. When included as a subproject, the CLI, benchmarks and tests default to off.</p>\n",
+      "text": "Get the sources # Use CMake 3.23 or newer, Ninja, a C compiler and a C++20 compiler. On Windows, open an x64 developer shell for Visual Studio. In a new parent directory, put the two repositories side by side. These commands select the CyNNL 0.4.0 revision used by the project. sh Copy git clone https://github.com/MrMybal/CyNNL.git git -C CyNNL checkout --detach e2d1a90b2505ab5409361ef04d010060493e0131 git clone https://github.com/MrMybal/CyBSSRDF.git cd CyBSSRDF If CyNNL already lives elsewhere, append -DCYNNL_DIR=/path/to/CyNNL to the configure command. Without a source tree, CMake looks for a CyNNL 0.4 package. Use the source checkout for the Vulkan instructions below. Build for CPU # sh Copy cmake --preset cpu-release cmake --build --preset cpu-release --parallel ctest --preset cpu-release Run ./build/cpu-release/cybssrdf-bake --help to list the training options. The CPU build needs neither Vulkan nor a shader compiler. For symbols and assertions, configure and build cpu-debug , then run ctest --test-dir build/cpu-debug --output-on-failure . Build for Vulkan # Use a Vulkan 1.3 or 1.4 driver and Slang. CyNNL can resolve slangc from PATH or fetch its pinned compiler on supported platforms. For a local compiler, add -DCYNNL_SLANGC_PATH=/path/to/slangc at configuration time. sh Copy cmake --preset vk-release cmake --build --preset vk-release --parallel ctest --preset vk-release The default Vulkan build embeds the compiled programs. To ship separate files, see external SPIR-V . Run the baker or benchmark from the CyBSSRDF root. Link a host application # For a CPU application that already defines the target renderer , place the library under external/CyBSSRDF and CyNNL under external/CyNNL . Set the Vulkan option before adding the library. cmake Copy set ( CYBSSRDF_ENABLE_VULKAN OFF CACHE BOOL \"\" ) add_subdirectory ( external/CyBSSRDF ) target_link_libraries ( renderer PRIVATE cybssrdf::core ) Link cybssrdf::bake to train in-process. Enable Vulkan and link cybssrdf::vk for GPU evaluation. When included as a subproject, the CLI, benchmarks and tests default to off. git clone https://github.com/MrMybal/CyNNL.git git -C CyNNL checkout --detach e2d1a90b2505ab5409361ef04d010060493e0131 git clone https://github.com/MrMybal/CyBSSRDF.git cd CyBSSRDF cmake --preset cpu-release cmake --build --preset cpu-release --parallel ctest --preset cpu-release cmake --preset vk-release cmake --build --preset vk-release --parallel ctest --preset vk-release set(CYBSSRDF_ENABLE_VULKAN OFF CACHE BOOL \"\") add_subdirectory(external/CyBSSRDF) target_link_libraries(renderer PRIVATE cybssrdf::core)",
+      "headings": [
+        {
+          "id": "source",
+          "text": "Get the sources",
+          "level": 2
+        },
+        {
+          "id": "cpu",
+          "text": "Build for CPU",
+          "level": 2
+        },
+        {
+          "id": "gpu",
+          "text": "Build for Vulkan",
+          "level": 2
+        },
+        {
+          "id": "link",
+          "text": "Link a host application",
+          "level": 2
+        }
+      ],
+      "anchors": [
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "code-2-L1",
+        "code-2-L2",
+        "code-2-L3",
+        "code-3-L1",
+        "code-3-L2",
+        "code-3-L3",
+        "code-4-L1",
+        "code-4-L2",
+        "code-4-L3"
+      ],
+      "searchSections": [
+        {
+          "anchor": "source",
+          "start": 18,
+          "end": 679
+        },
+        {
+          "anchor": "cpu",
+          "start": 696,
+          "end": 1060
+        },
+        {
+          "anchor": "gpu",
+          "start": 1080,
+          "end": 1551
+        },
+        {
+          "anchor": "link",
+          "start": 1578,
+          "end": 2097
+        }
+      ],
+      "languages": [
+        "bash",
+        "cmake"
+      ],
+      "code": "git clone https://github.com/MrMybal/CyNNL.git\ngit -C CyNNL checkout --detach e2d1a90b2505ab5409361ef04d010060493e0131\ngit clone https://github.com/MrMybal/CyBSSRDF.git\ncd CyBSSRDF\ncmake --preset cpu-release\ncmake --build --preset cpu-release --parallel\nctest --preset cpu-release\ncmake --preset vk-release\ncmake --build --preset vk-release --parallel\nctest --preset vk-release\nset(CYBSSRDF_ENABLE_VULKAN OFF CACHE BOOL \"\")\nadd_subdirectory(external/CyBSSRDF)\ntarget_link_libraries(renderer PRIVATE cybssrdf::core)",
+      "assets": [],
+      "links": [
+        "#/en/vulkan/external",
+        "#/en/bake/gpu",
+        "#/en/compare/run"
+      ],
+      "kind": "guide"
+    },
+    {
+      "id": "compare",
+      "title": "Compare the rendered images",
+      "description": "Read the backlit scene, performance numbers and error map together.",
+      "section": "Evaluation",
+      "order": 6,
+      "revision": "1",
+      "locale": "en",
+      "html": "<h2 id=\"run\">Reproduce the comparison<a class=\"heading-anchor\" href=\"#/en/compare/run\" aria-label=\"Link to Reproduce the comparison\">#</a></h2><p>From the <a href=\"#/en/build/gpu\">Vulkan build</a>, run the benchmark on a device with buffer device addresses.</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>sh</span><button type=\"button\" data-copy-code>Copy</button></div><pre><code class=\"language-bash\"><span class=\"code-line\" id=\"L1\" data-line=\"1\">./build/vk-release/cybssrdf-bench --dump-images build/manual-renders <span class=\"token parameter variable\">--spp</span> <span class=\"token number\">4</span> --dump-width <span class=\"token number\">640</span></span></code></pre></div><p>The benchmark trains Universal networks for 600 steps by default. <code>--spp 4</code> sets samples per pixel for the timing pass at 1080p and 1440p. The separate quality pass below uses fixed sampling counts and writes five PPM files. Use <code>--device</code> to select a GPU and <code>--skip-ultra</code> to omit the widest model.</p>\n<h2 id=\"reference\">Random walk and Balanced<a class=\"heading-anchor\" href=\"#/en/compare/reference\" aria-label=\"Link to Random walk and Balanced\">#</a></h2><p>Move the divider across the sphere to compare the darker, noisier reference with the smoother neural result. The reference uses up to 16 bounces and 512 samples per pixel. Balanced uses path sampling at 32 samples per pixel. The sphere shows a visible difference in shadow colour even when both methods transmit light through the sheet.</p>\n<figure data-cydoc-module=\"image\" data-cydoc-id=\"reference\" data-config=\"{&quot;id&quot;:&quot;reference&quot;,&quot;src&quot;:&quot;assets/renders/gt_random_walk.png&quot;,&quot;compare&quot;:&quot;assets/renders/cybssrdf_pt.png&quot;,&quot;labels&quot;:[&quot;Random walk&quot;,&quot;Balanced · Mode 1&quot;],&quot;alt&quot;:&quot;Reference and learned transport on the same three objects&quot;,&quot;controls&quot;:&quot;minimal&quot;}\"><img src=\"assets/renders/gt_random_walk.png\" alt=\"Reference and learned transport on the same three objects\" loading=\"lazy\" decoding=\"async\"></figure><h2 id=\"burley\">What changes with Burley<a class=\"heading-anchor\" href=\"#/en/compare/burley\" aria-label=\"Link to What changes with Burley\">#</a></h2><p>Compare the central wedge and the edge of the wax cylinder. The analytical approximation gives the wedge a pink tint. In the neural image the backlight fills more of its silhouette.</p>\n<figure data-cydoc-module=\"image\" data-cydoc-id=\"baseline\" data-config=\"{&quot;id&quot;:&quot;baseline&quot;,&quot;src&quot;:&quot;assets/renders/burley_dipole.png&quot;,&quot;compare&quot;:&quot;assets/renders/cybssrdf_pt.png&quot;,&quot;labels&quot;:[&quot;Burley&quot;,&quot;Balanced · Mode 1&quot;],&quot;alt&quot;:&quot;Analytical and neural results under identical lighting&quot;,&quot;controls&quot;:&quot;minimal&quot;}\"><img src=\"assets/renders/burley_dipole.png\" alt=\"Analytical and neural results under identical lighting\" loading=\"lazy\" decoding=\"async\"></figure><h2 id=\"error\">Read the error map<a class=\"heading-anchor\" href=\"#/en/compare/error\" aria-label=\"Link to Read the error map\">#</a></h2><p>Blue indicates small differences. Yellow highlights larger deviations. The map averages absolute channel errors divided by the absolute reference value plus 0.05, then applies a scale of 2.5 and clamps the result. It includes sampling noise. For the same scene, higher PSNR and lower relative mean squared error indicate a closer match. Compare the backlit region separately from the whole image.</p>\n<figure data-cydoc-module=\"image\" data-cydoc-id=\"error\" data-config=\"{&quot;id&quot;:&quot;error&quot;,&quot;src&quot;:&quot;assets/renders/error_vs_gt.png&quot;,&quot;alt&quot;:&quot;False colours show the largest differences on the objects and floor&quot;,&quot;controls&quot;:&quot;minimal&quot;}\"><img src=\"assets/renders/error_vs_gt.png\" alt=\"False colours show the largest differences on the objects and floor\" loading=\"lazy\" decoding=\"async\"></figure><h2 id=\"closeup\">Inspect thin geometry<a class=\"heading-anchor\" href=\"#/en/compare/closeup\" aria-label=\"Link to Inspect thin geometry\">#</a></h2><p>This closer view uses the Balanced model. Follow the left-to-right change in thickness on the central wedge. Compare timing results only at matching resolution, sampling budget, backend and model size.</p>\n<figure data-cydoc-module=\"image\" data-cydoc-id=\"detail\" data-config=\"{&quot;id&quot;:&quot;detail&quot;,&quot;src&quot;:&quot;assets/renders/cybssrdf_backlit_ear.png&quot;,&quot;alt&quot;:&quot;Close view of the thin wedge with parts of the sphere and cylinder at its sides&quot;,&quot;controls&quot;:&quot;minimal&quot;}\"><img src=\"assets/renders/cybssrdf_backlit_ear.png\" alt=\"Close view of the thin wedge with parts of the sphere and cylinder at its sides\" loading=\"lazy\" decoding=\"async\"></figure>",
+      "text": "Reproduce the comparison # From the Vulkan build , run the benchmark on a device with buffer device addresses. sh Copy ./build/vk-release/cybssrdf-bench --dump-images build/manual-renders --spp 4 --dump-width 640 The benchmark trains Universal networks for 600 steps by default. --spp 4 sets samples per pixel for the timing pass at 1080p and 1440p. The separate quality pass below uses fixed sampling counts and writes five PPM files. Use --device to select a GPU and --skip-ultra to omit the widest model. Random walk and Balanced # Move the divider across the sphere to compare the darker, noisier reference with the smoother neural result. The reference uses up to 16 bounces and 512 samples per pixel. Balanced uses path sampling at 32 samples per pixel. The sphere shows a visible difference in shadow colour even when both methods transmit light through the sheet. What changes with Burley # Compare the central wedge and the edge of the wax cylinder. The analytical approximation gives the wedge a pink tint. In the neural image the backlight fills more of its silhouette. Read the error map # Blue indicates small differences. Yellow highlights larger deviations. The map averages absolute channel errors divided by the absolute reference value plus 0.05, then applies a scale of 2.5 and clamps the result. It includes sampling noise. For the same scene, higher PSNR and lower relative mean squared error indicate a closer match. Compare the backlit region separately from the whole image. Inspect thin geometry # This closer view uses the Balanced model. Follow the left-to-right change in thickness on the central wedge. Compare timing results only at matching resolution, sampling budget, backend and model size. ./build/vk-release/cybssrdf-bench --dump-images build/manual-renders --spp 4 --dump-width 640",
+      "headings": [
+        {
+          "id": "run",
+          "text": "Reproduce the comparison",
+          "level": 2
+        },
+        {
+          "id": "reference",
+          "text": "Random walk and Balanced",
+          "level": 2
+        },
+        {
+          "id": "burley",
+          "text": "What changes with Burley",
+          "level": 2
+        },
+        {
+          "id": "error",
+          "text": "Read the error map",
+          "level": 2
+        },
+        {
+          "id": "closeup",
+          "text": "Inspect thin geometry",
+          "level": 2
+        }
+      ],
+      "anchors": [
+        "L1"
+      ],
+      "searchSections": [
+        {
+          "anchor": "run",
+          "start": 27,
+          "end": 507
+        },
+        {
+          "anchor": "reference",
+          "start": 535,
+          "end": 871
+        },
+        {
+          "anchor": "burley",
+          "start": 899,
+          "end": 1080
+        },
+        {
+          "anchor": "error",
+          "start": 1102,
+          "end": 1498
+        },
+        {
+          "anchor": "closeup",
+          "start": 1523,
+          "end": 1724
+        }
+      ],
+      "languages": [
+        "bash"
+      ],
+      "code": "./build/vk-release/cybssrdf-bench --dump-images build/manual-renders --spp 4 --dump-width 640",
+      "assets": [
+        "assets/renders/gt_random_walk.png",
+        "assets/renders/cybssrdf_pt.png",
+        "assets/renders/burley_dipole.png",
+        "assets/renders/error_vs_gt.png",
+        "assets/renders/cybssrdf_backlit_ear.png"
+      ],
+      "links": [
+        "#/en/build/gpu"
+      ],
+      "kind": "guide"
+    },
+    {
+      "id": "cpu",
+      "title": "Load and query a model in C++",
+      "description": "Read a model, evaluate a thin slab and switch to the analytical baseline.",
+      "section": "Integration",
+      "parent": "inputs",
+      "order": 4,
+      "revision": "1",
+      "locale": "en",
+      "html": "<h2 id=\"example\">Evaluate a 2 mm slab<a class=\"heading-anchor\" href=\"#/en/cpu/example\" aria-label=\"Link to Evaluate a 2 mm slab\">#</a></h2><p>Link this program to <a href=\"#/en/build/link\">cybssrdf::core</a>. Pass the path of a <a href=\"#/en/bake/first\">baked skin model</a> as its only argument. It prints the three transmission coefficients for a normal view of a flat slab.</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>cpp</span><button type=\"button\" data-copy-code>Copy</button></div><pre><code class=\"language-cpp\"><span class=\"code-line\" id=\"L1\" data-line=\"1\"><span class=\"token macro property\"><span class=\"token directive-hash\">#</span><span class=\"token directive keyword\">include</span> <span class=\"token string\">&lt;cybssrdf/core/serializer.hpp></span></span></span><span class=\"code-line\" id=\"L2\" data-line=\"2\"><span class=\"token macro property\"><span class=\"token directive-hash\">#</span><span class=\"token directive keyword\">include</span> <span class=\"token string\">&lt;cybssrdf/core/session_cpu.hpp></span></span></span><span class=\"code-line\" id=\"L3\" data-line=\"3\"><span class=\"token macro property\"><span class=\"token directive-hash\">#</span><span class=\"token directive keyword\">include</span> <span class=\"token string\">&lt;cstdio></span></span></span><span class=\"code-line\" id=\"L4\" data-line=\"4\"> </span><span class=\"code-line\" id=\"L5\" data-line=\"5\"><span class=\"token keyword\">int</span> <span class=\"token function\">main</span><span class=\"token punctuation\">(</span><span class=\"token keyword\">int</span> argc<span class=\"token punctuation\">,</span> <span class=\"token keyword\">char</span><span class=\"token operator\">*</span><span class=\"token operator\">*</span> argv<span class=\"token punctuation\">)</span> <span class=\"token punctuation\">{</span></span><span class=\"code-line\" id=\"L6\" data-line=\"6\">    <span class=\"token keyword\">using</span> <span class=\"token keyword\">namespace</span> cybssrdf<span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L7\" data-line=\"7\">    <span class=\"token keyword\">if</span> <span class=\"token punctuation\">(</span>argc <span class=\"token operator\">!=</span> <span class=\"token number\">2</span><span class=\"token punctuation\">)</span> <span class=\"token keyword\">return</span> <span class=\"token number\">2</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L8\" data-line=\"8\">    <span class=\"token keyword\">auto</span> model <span class=\"token operator\">=</span> <span class=\"token function\">loadModelFromFile</span><span class=\"token punctuation\">(</span>argv<span class=\"token punctuation\">[</span><span class=\"token number\">1</span><span class=\"token punctuation\">]</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L9\" data-line=\"9\">    <span class=\"token keyword\">if</span> <span class=\"token punctuation\">(</span><span class=\"token operator\">!</span>model<span class=\"token punctuation\">.</span><span class=\"token function\">ok</span><span class=\"token punctuation\">(</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">)</span> <span class=\"token punctuation\">{</span></span><span class=\"code-line\" id=\"L10\" data-line=\"10\">        std<span class=\"token double-colon punctuation\">::</span><span class=\"token function\">fprintf</span><span class=\"token punctuation\">(</span><span class=\"token constant\">stderr</span><span class=\"token punctuation\">,</span> <span class=\"token string\">\"%s\\n\"</span><span class=\"token punctuation\">,</span> model<span class=\"token punctuation\">.</span><span class=\"token function\">status</span><span class=\"token punctuation\">(</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">.</span>message<span class=\"token punctuation\">.</span><span class=\"token function\">c_str</span><span class=\"token punctuation\">(</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L11\" data-line=\"11\">        <span class=\"token keyword\">return</span> <span class=\"token number\">1</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L12\" data-line=\"12\">    <span class=\"token punctuation\">}</span></span><span class=\"code-line\" id=\"L13\" data-line=\"13\">    <span class=\"token keyword\">auto</span> session <span class=\"token operator\">=</span> <span class=\"token class-name\">CpuBssrdfSession</span><span class=\"token double-colon punctuation\">::</span><span class=\"token function\">create</span><span class=\"token punctuation\">(</span><span class=\"token operator\">&amp;</span>model<span class=\"token punctuation\">.</span><span class=\"token function\">value</span><span class=\"token punctuation\">(</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L14\" data-line=\"14\">    <span class=\"token keyword\">if</span> <span class=\"token punctuation\">(</span><span class=\"token operator\">!</span>session<span class=\"token punctuation\">.</span><span class=\"token function\">ok</span><span class=\"token punctuation\">(</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">)</span> <span class=\"token keyword\">return</span> <span class=\"token number\">1</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L15\" data-line=\"15\">    LocalSurfaceQuery q<span class=\"token punctuation\">{</span><span class=\"token punctuation\">}</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L16\" data-line=\"16\">    q<span class=\"token punctuation\">.</span>optical <span class=\"token operator\">=</span> <span class=\"token function\">getMaterialPreset</span><span class=\"token punctuation\">(</span>MaterialPreset<span class=\"token double-colon punctuation\">::</span>HumanSkin<span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L17\" data-line=\"17\">    q<span class=\"token punctuation\">.</span>geom <span class=\"token operator\">=</span> <span class=\"token punctuation\">{</span><span class=\"token number\">0.0f</span><span class=\"token punctuation\">,</span> <span class=\"token number\">0.0f</span><span class=\"token punctuation\">,</span> <span class=\"token number\">0.002f</span><span class=\"token punctuation\">,</span> <span class=\"token number\">0.002f</span><span class=\"token punctuation\">}</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L18\" data-line=\"18\">    q<span class=\"token punctuation\">.</span>viewLocal <span class=\"token operator\">=</span> <span class=\"token punctuation\">{</span><span class=\"token number\">0.0f</span><span class=\"token punctuation\">,</span> <span class=\"token number\">0.0f</span><span class=\"token punctuation\">,</span> <span class=\"token number\">1.0f</span><span class=\"token punctuation\">}</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L19\" data-line=\"19\">    <span class=\"token keyword\">auto</span> result <span class=\"token operator\">=</span> session<span class=\"token punctuation\">.</span><span class=\"token function\">value</span><span class=\"token punctuation\">(</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">.</span><span class=\"token function\">evalRealTime</span><span class=\"token punctuation\">(</span>q<span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L20\" data-line=\"20\">    <span class=\"token keyword\">if</span> <span class=\"token punctuation\">(</span><span class=\"token operator\">!</span>result<span class=\"token punctuation\">.</span><span class=\"token function\">ok</span><span class=\"token punctuation\">(</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">)</span> <span class=\"token keyword\">return</span> <span class=\"token number\">1</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L21\" data-line=\"21\">    <span class=\"token keyword\">auto</span> t <span class=\"token operator\">=</span> result<span class=\"token punctuation\">.</span><span class=\"token function\">value</span><span class=\"token punctuation\">(</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">.</span>backlitTransmittance<span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L22\" data-line=\"22\">    std<span class=\"token double-colon punctuation\">::</span><span class=\"token function\">printf</span><span class=\"token punctuation\">(</span><span class=\"token string\">\"T_rgb = %.4f %.4f %.4f\\n\"</span><span class=\"token punctuation\">,</span> t<span class=\"token punctuation\">.</span>x<span class=\"token punctuation\">,</span> t<span class=\"token punctuation\">.</span>y<span class=\"token punctuation\">,</span> t<span class=\"token punctuation\">.</span>z<span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L23\" data-line=\"23\">    <span class=\"token keyword\">return</span> <span class=\"token number\">0</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L24\" data-line=\"24\"><span class=\"token punctuation\">}</span></span></code></pre></div><p>The session borrows the model. Keep it alive and at a stable address until you destroy the session. For many queries, allocate one result per input and call <code>evalRealTimeBatch</code> or <code>evalDecodedBatch</code>. Check each <code>Status</code> before reading the output. Use a separate workspace through a separate session for concurrent evaluations.</p>\n<h2 id=\"baseline\">Use Burley without a model<a class=\"heading-anchor\" href=\"#/en/cpu/baseline\" aria-label=\"Link to Use Burley without a model\">#</a></h2><div class=\"code-block\"><div class=\"code-toolbar\"><span>cpp</span><button type=\"button\" data-copy-code>Copy</button></div><pre><code class=\"language-cpp\"><span class=\"code-line\" id=\"code-2-L1\" data-line=\"1\">cybssrdf<span class=\"token double-colon punctuation\">::</span>CpuBssrdfSessionCreateInfo info<span class=\"token punctuation\">{</span><span class=\"token punctuation\">}</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"code-2-L2\" data-line=\"2\">info<span class=\"token punctuation\">.</span>backend <span class=\"token operator\">=</span> cybssrdf<span class=\"token double-colon punctuation\">::</span>Backend<span class=\"token double-colon punctuation\">::</span>AnalyticalBurley<span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"code-2-L3\" data-line=\"3\"><span class=\"token keyword\">auto</span> baseline <span class=\"token operator\">=</span> cybssrdf<span class=\"token double-colon punctuation\">::</span><span class=\"token class-name\">CpuBssrdfSession</span><span class=\"token double-colon punctuation\">::</span><span class=\"token function\">create</span><span class=\"token punctuation\">(</span><span class=\"token keyword\">nullptr</span><span class=\"token punctuation\">,</span> info<span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span></code></pre></div><p>Evaluate the same queries and <a href=\"#/en/compare/burley\">compare the two methods</a>. Only a neural CPU session accepts <code>evalRawOutputsBatch</code>. For that call, allocate 16 input floats and 16 output floats per sample and respect the configured <code>maxBatchSize</code>.</p>\n<h2 id=\"format\">Store the model<a class=\"heading-anchor\" href=\"#/en/cpu/format\" aria-label=\"Link to Store the model\">#</a></h2><p>Use <code>serializeModel</code> and <code>deserializeModel</code> for memory buffers. Format 1 contains a 64-byte header, 96 bytes of metadata and a CyNNL network. CRC32 covers the first 44 header bytes and the payload separately. Use <code>loadModelFromFile</code> to check a file before replacing a live model. Keep the old session active if loading fails.</p>\n",
+      "text": "Evaluate a 2 mm slab # Link this program to cybssrdf::core . Pass the path of a baked skin model as its only argument. It prints the three transmission coefficients for a normal view of a flat slab. cpp Copy # include <cybssrdf/core/serializer.hpp> # include <cybssrdf/core/session_cpu.hpp> # include <cstdio> int main ( int argc , char * * argv ) { using namespace cybssrdf ; if ( argc != 2 ) return 2 ; auto model = loadModelFromFile ( argv [ 1 ] ) ; if ( ! model . ok ( ) ) { std :: fprintf ( stderr , \"%s\\n\" , model . status ( ) . message . c_str ( ) ) ; return 1 ; } auto session = CpuBssrdfSession :: create ( & model . value ( ) ) ; if ( ! session . ok ( ) ) return 1 ; LocalSurfaceQuery q { } ; q . optical = getMaterialPreset ( MaterialPreset :: HumanSkin ) ; q . geom = { 0.0f , 0.0f , 0.002f , 0.002f } ; q . viewLocal = { 0.0f , 0.0f , 1.0f } ; auto result = session . value ( ) . evalRealTime ( q ) ; if ( ! result . ok ( ) ) return 1 ; auto t = result . value ( ) . backlitTransmittance ; std :: printf ( \"T_rgb = %.4f %.4f %.4f\\n\" , t . x , t . y , t . z ) ; return 0 ; } The session borrows the model. Keep it alive and at a stable address until you destroy the session. For many queries, allocate one result per input and call evalRealTimeBatch or evalDecodedBatch . Check each Status before reading the output. Use a separate workspace through a separate session for concurrent evaluations. Use Burley without a model # cpp Copy cybssrdf :: CpuBssrdfSessionCreateInfo info { } ; info . backend = cybssrdf :: Backend :: AnalyticalBurley ; auto baseline = cybssrdf :: CpuBssrdfSession :: create ( nullptr , info ) ; Evaluate the same queries and compare the two methods . Only a neural CPU session accepts evalRawOutputsBatch . For that call, allocate 16 input floats and 16 output floats per sample and respect the configured maxBatchSize . Store the model # Use serializeModel and deserializeModel for memory buffers. Format 1 contains a 64-byte header, 96 bytes of metadata and a CyNNL network. CRC32 covers the first 44 header bytes and the payload separately. Use loadModelFromFile to check a file before replacing a live model. Keep the old session active if loading fails. #include <cybssrdf/core/serializer.hpp> #include <cybssrdf/core/session_cpu.hpp> #include <cstdio> int main(int argc, char** argv) { using namespace cybssrdf; if (argc != 2) return 2; auto model = loadModelFromFile(argv[1]); if (!model.ok()) { std::fprintf(stderr, \"%s\\n\", model.status().message.c_str()); return 1; } auto session = CpuBssrdfSession::create(&model.value()); if (!session.ok()) return 1; LocalSurfaceQuery q{}; q.optical = getMaterialPreset(MaterialPreset::HumanSkin); q.geom = {0.0f, 0.0f, 0.002f, 0.002f}; q.viewLocal = {0.0f, 0.0f, 1.0f}; auto result = session.value().evalRealTime(q); if (!result.ok()) return 1; auto t = result.value().backlitTransmittance; std::printf(\"T_rgb = %.4f %.4f %.4f\\n\", t.x, t.y, t.z); return 0; } cybssrdf::CpuBssrdfSessionCreateInfo info{}; info.backend = cybssrdf::Backend::AnalyticalBurley; auto baseline = cybssrdf::CpuBssrdfSession::create(nullptr, info);",
+      "headings": [
+        {
+          "id": "example",
+          "text": "Evaluate a 2 mm slab",
+          "level": 2
+        },
+        {
+          "id": "baseline",
+          "text": "Use Burley without a model",
+          "level": 2
+        },
+        {
+          "id": "format",
+          "text": "Store the model",
+          "level": 2
+        }
+      ],
+      "anchors": [
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5",
+        "L6",
+        "L7",
+        "L8",
+        "L9",
+        "L10",
+        "L11",
+        "L12",
+        "L13",
+        "L14",
+        "L15",
+        "L16",
+        "L17",
+        "L18",
+        "L19",
+        "L20",
+        "L21",
+        "L22",
+        "L23",
+        "L24",
+        "code-2-L1",
+        "code-2-L2",
+        "code-2-L3"
+      ],
+      "searchSections": [
+        {
+          "anchor": "example",
+          "start": 23,
+          "end": 1408
+        },
+        {
+          "anchor": "baseline",
+          "start": 1438,
+          "end": 1857
+        },
+        {
+          "anchor": "format",
+          "start": 1876,
+          "end": 2195
+        }
+      ],
+      "languages": [
+        "cpp"
+      ],
+      "code": "#include <cybssrdf/core/serializer.hpp>\n#include <cybssrdf/core/session_cpu.hpp>\n#include <cstdio>\n\nint main(int argc, char** argv) {\n    using namespace cybssrdf;\n    if (argc != 2) return 2;\n    auto model = loadModelFromFile(argv[1]);\n    if (!model.ok()) {\n        std::fprintf(stderr, \"%s\\n\", model.status().message.c_str());\n        return 1;\n    }\n    auto session = CpuBssrdfSession::create(&model.value());\n    if (!session.ok()) return 1;\n    LocalSurfaceQuery q{};\n    q.optical = getMaterialPreset(MaterialPreset::HumanSkin);\n    q.geom = {0.0f, 0.0f, 0.002f, 0.002f};\n    q.viewLocal = {0.0f, 0.0f, 1.0f};\n    auto result = session.value().evalRealTime(q);\n    if (!result.ok()) return 1;\n    auto t = result.value().backlitTransmittance;\n    std::printf(\"T_rgb = %.4f %.4f %.4f\\n\", t.x, t.y, t.z);\n    return 0;\n}\ncybssrdf::CpuBssrdfSessionCreateInfo info{};\ninfo.backend = cybssrdf::Backend::AnalyticalBurley;\nauto baseline = cybssrdf::CpuBssrdfSession::create(nullptr, info);",
+      "assets": [],
+      "links": [
+        "#/en/build/link",
+        "#/en/bake/first",
+        "#/en/compare/burley"
+      ],
+      "kind": "guide"
+    },
+    {
+      "id": "help",
+      "title": "Troubleshoot a build or render",
+      "description": "Diagnose missing dependencies, unexpected CPU use and model loading errors.",
+      "section": "Evaluation",
+      "parent": "compare",
+      "order": 7,
+      "revision": "1",
+      "locale": "en",
+      "html": "<h2 id=\"configure\">CMake cannot resolve CyNNL<a class=\"heading-anchor\" href=\"#/en/help/configure\" aria-label=\"Link to CMake cannot resolve CyNNL\">#</a></h2><p>Check that <code>CYNNL_DIR</code> contains the top-level CyNNL <code>CMakeLists.txt</code> and points to <a href=\"#/en/build/source\">the expected revision</a>. Configure in a fresh build directory after changing compilers. If only <code>slangc</code> is missing, set <code>CYNNL_SLANGC_PATH</code> or start with <code>cpu-release</code>.</p>\n<h2 id=\"backend\">The baker runs on CPU<a class=\"heading-anchor\" href=\"#/en/help/backend\" aria-label=\"Link to The baker runs on CPU\">#</a></h2><p>An automatic run may retry on CPU after a GPU error. Run the <code>vk-release</code> executable with <code>--backend gpu</code> to see that error. Check the device name filter and driver, then read the device name printed at the end of the run. For a missing SPIR-V program, check the <a href=\"#/en/vulkan/external\">external files</a> or rebuild with embedding.</p>\n<h2 id=\"file\">A file fails to load<a class=\"heading-anchor\" href=\"#/en/help/file\" aria-label=\"Link to A file fails to load\">#</a></h2><p>Read <code>status().message</code>. A CRC mismatch indicates different bytes from those stored by the writer. Copy the file again or rebake it. An unsupported format needs a compatible reader. Keep the original file until a replacement loads successfully.</p>\n<h2 id=\"lighting\">The surface is too bright or dark<a class=\"heading-anchor\" href=\"#/en/help/lighting\" aria-label=\"Link to The surface is too bright or dark\">#</a></h2><p>Begin with a flat slab and a normal view from the <a href=\"#/en/cpu/example\">C++ example</a>. Check thickness against the material&#39;s mean free path. Then check the frame orientation and curvature signs. When combining lobes, avoid applying front reflectance twice. For paths, check the <a href=\"#/en/inputs/sampling\">sampling density and branch probability</a>.</p>\n",
+      "text": "CMake cannot resolve CyNNL # Check that CYNNL_DIR contains the top-level CyNNL CMakeLists.txt and points to the expected revision . Configure in a fresh build directory after changing compilers. If only slangc is missing, set CYNNL_SLANGC_PATH or start with cpu-release . The baker runs on CPU # An automatic run may retry on CPU after a GPU error. Run the vk-release executable with --backend gpu to see that error. Check the device name filter and driver, then read the device name printed at the end of the run. For a missing SPIR-V program, check the external files or rebuild with embedding. A file fails to load # Read status().message . A CRC mismatch indicates different bytes from those stored by the writer. Copy the file again or rebake it. An unsupported format needs a compatible reader. Keep the original file until a replacement loads successfully. The surface is too bright or dark # Begin with a flat slab and a normal view from the C++ example . Check thickness against the material's mean free path. Then check the frame orientation and curvature signs. When combining lobes, avoid applying front reflectance twice. For paths, check the sampling density and branch probability .",
+      "headings": [
+        {
+          "id": "configure",
+          "text": "CMake cannot resolve CyNNL",
+          "level": 2
+        },
+        {
+          "id": "backend",
+          "text": "The baker runs on CPU",
+          "level": 2
+        },
+        {
+          "id": "file",
+          "text": "A file fails to load",
+          "level": 2
+        },
+        {
+          "id": "lighting",
+          "text": "The surface is too bright or dark",
+          "level": 2
+        }
+      ],
+      "anchors": [],
+      "searchSections": [
+        {
+          "anchor": "configure",
+          "start": 29,
+          "end": 271
+        },
+        {
+          "anchor": "backend",
+          "start": 296,
+          "end": 596
+        },
+        {
+          "anchor": "file",
+          "start": 620,
+          "end": 863
+        },
+        {
+          "anchor": "lighting",
+          "start": 900,
+          "end": 1197
+        }
+      ],
+      "languages": [],
+      "code": "",
+      "assets": [],
+      "links": [
+        "#/en/build/source",
+        "#/en/vulkan/external",
+        "#/en/cpu/example",
+        "#/en/inputs/sampling"
+      ],
+      "kind": "guide"
+    },
+    {
+      "id": "inputs",
+      "title": "Connect a surface to the renderer",
+      "description": "Set physical units and choose between filtering and path sampling.",
+      "section": "Integration",
+      "order": 3,
+      "revision": "1",
+      "locale": "en",
+      "html": "<h2 id=\"query\">Describe the exit point<a class=\"heading-anchor\" href=\"#/en/inputs/query\" aria-label=\"Link to Describe the exit point\">#</a></h2><p>Include <code>&lt;cybssrdf/core/features.hpp&gt;</code>. Build a <code>LocalSurfaceQuery</code> at the point where light leaves the object. Supply an orthonormal frame aligned with principal curvature directions to <code>makeSurfaceQuery</code>, or fill the local fields directly.</p>\n<table>\n<thead>\n<tr>\n<th>Field</th>\n<th>Convention</th>\n</tr>\n</thead>\n<tbody><tr>\n<td><code>optical</code></td>\n<td>RGB diffuse albedo, anisotropy, RGB mean free path and index of refraction. Preset distances use metres.</td>\n</tr>\n<tr>\n<td><code>geom.kappa1</code>, <code>geom.kappa2</code></td>\n<td>Signed principal curvatures along tangent and bitangent in reciprocal length. A sphere uses +1/r.</td>\n</tr>\n<tr>\n<td><code>geom.thickness</code></td>\n<td>Distance to the opposite face along the inward normal</td>\n</tr>\n<tr>\n<td><code>geom.thicknessAvg</code></td>\n<td>Mean distance over a small cone around that direction</td>\n</tr>\n<tr>\n<td><code>viewLocal</code></td>\n<td>Unit outgoing direction in tangent, bitangent, normal order</td>\n</tr>\n</tbody></table>\n<p>For a 2 mm slab, use <code>0.002</code> with the skin preset. If your engine uses centimetres, convert both length and inverse length. Call <code>packFeatures(q)</code> to obtain the 16 floats for <a href=\"#/en/vulkan/session\">GPU inference</a>. The reference length is the largest RGB mean free path.</p>\n<h2 id=\"filter\">Filter lighting in real time<a class=\"heading-anchor\" href=\"#/en/inputs/filter\" aria-label=\"Link to Filter lighting in real time\">#</a></h2><p><code>evalRealTime</code> returns two radii and shifts in world units. Filter incident light over those footprints, multiply each result by its corresponding <code>lobe0WeightRgb</code> or <code>lobe1WeightRgb</code>, and add the two. These weights already sum to <code>frontReflectance</code>. Use <code>backlitTransmittance</code> for light from behind. Visibility, lighting and conversion of radii to pixels belong to the renderer.</p>\n<h2 id=\"sampling\">Sample a path<a class=\"heading-anchor\" href=\"#/en/inputs/sampling\" aria-label=\"Link to Sample a path\">#</a></h2><p>Pass four independent uniform values in [0, 1) to <code>samplePathTrace</code>. Offset the surface point along the tangent and bitangent by <code>tangentOffsetWorld</code> and probe the geometry. Use <code>sampleBacklit</code> to select the branch and account for <code>backlitSelectProb</code> in your estimator.</p>\n<p><code>pdfWorld</code> is a density per unit <strong>tangent-plane area</strong>. Convert it to the measure used by your other sampling strategies before combining them. <code>frontTransmittance</code> already includes the division by the spatial density. Dividing again biases the result. See the <a href=\"#/en/cpu/example\">CPU example</a> or <a href=\"#/en/vulkan/inline\">Slang integration</a>.</p>\n",
+      "text": "Describe the exit point # Include <cybssrdf/core/features.hpp> . Build a LocalSurfaceQuery at the point where light leaves the object. Supply an orthonormal frame aligned with principal curvature directions to makeSurfaceQuery , or fill the local fields directly. Field Convention optical RGB diffuse albedo, anisotropy, RGB mean free path and index of refraction. Preset distances use metres. geom.kappa1 , geom.kappa2 Signed principal curvatures along tangent and bitangent in reciprocal length. A sphere uses +1/r. geom.thickness Distance to the opposite face along the inward normal geom.thicknessAvg Mean distance over a small cone around that direction viewLocal Unit outgoing direction in tangent, bitangent, normal order For a 2 mm slab, use 0.002 with the skin preset. If your engine uses centimetres, convert both length and inverse length. Call packFeatures(q) to obtain the 16 floats for GPU inference . The reference length is the largest RGB mean free path. Filter lighting in real time # evalRealTime returns two radii and shifts in world units. Filter incident light over those footprints, multiply each result by its corresponding lobe0WeightRgb or lobe1WeightRgb , and add the two. These weights already sum to frontReflectance . Use backlitTransmittance for light from behind. Visibility, lighting and conversion of radii to pixels belong to the renderer. Sample a path # Pass four independent uniform values in [0, 1) to samplePathTrace . Offset the surface point along the tangent and bitangent by tangentOffsetWorld and probe the geometry. Use sampleBacklit to select the branch and account for backlitSelectProb in your estimator. pdfWorld is a density per unit tangent-plane area . Convert it to the measure used by your other sampling strategies before combining them. frontTransmittance already includes the division by the spatial density. Dividing again biases the result. See the CPU example or Slang integration .",
+      "headings": [
+        {
+          "id": "query",
+          "text": "Describe the exit point",
+          "level": 2
+        },
+        {
+          "id": "filter",
+          "text": "Filter lighting in real time",
+          "level": 2
+        },
+        {
+          "id": "sampling",
+          "text": "Sample a path",
+          "level": 2
+        }
+      ],
+      "anchors": [],
+      "searchSections": [
+        {
+          "anchor": "query",
+          "start": 26,
+          "end": 971
+        },
+        {
+          "anchor": "filter",
+          "start": 1003,
+          "end": 1374
+        },
+        {
+          "anchor": "sampling",
+          "start": 1391,
+          "end": 1943
+        }
+      ],
+      "languages": [],
+      "code": "",
+      "assets": [],
+      "links": [
+        "#/en/vulkan/session",
+        "#/en/cpu/example",
+        "#/en/vulkan/inline"
+      ],
+      "kind": "guide"
+    },
+    {
+      "id": "overview",
+      "title": "How light travels through a surface",
+      "description": "Choose a way to estimate scattering in skin, wax, marble, jade or a leaf.",
+      "section": "Getting started",
+      "order": 0,
+      "revision": "1",
+      "locale": "en",
+      "html": "<h2 id=\"scene\">Start with the scene<a class=\"heading-anchor\" href=\"#/en/overview/scene\" aria-label=\"Link to Start with the scene\">#</a></h2><p>Light entering a translucent material can leave at a different point. A bidirectional surface scattering reflectance distribution function (BSSRDF) describes this transport. Look at the light passing through the thin shape in the middle, then at the shadow side of the solid sphere.</p>\n<figure data-cydoc-module=\"image\" data-cydoc-id=\"scene\" data-config=\"{&quot;id&quot;:&quot;scene&quot;,&quot;src&quot;:&quot;assets/renders/cybssrdf_pt.png&quot;,&quot;alt&quot;:&quot;Skin sphere on the left, tapered sheet in the centre and wax cylinder on the right, lit from behind&quot;,&quot;controls&quot;:&quot;minimal&quot;}\"><img src=\"assets/renders/cybssrdf_pt.png\" alt=\"Skin sphere on the left, tapered sheet in the centre and wax cylinder on the right, lit from behind\" loading=\"lazy\" decoding=\"async\"></figure><p>CyBSSRDF trains a small neural network on volumetric random walks. At render time it takes optical properties, thickness, curvature and view direction. Your renderer supplies the geometry and lighting. <a href=\"#/en/compare/reference\">Compare the same view</a> against a random walk.</p>\n<h2 id=\"workflow\">Pick a workflow<a class=\"heading-anchor\" href=\"#/en/overview/workflow\" aria-label=\"Link to Pick a workflow\">#</a></h2><table>\n<thead>\n<tr>\n<th>Goal</th>\n<th>Start here</th>\n<th>Output</th>\n</tr>\n</thead>\n<tbody><tr>\n<td>Try a model without a GPU</td>\n<td><a href=\"#/en/build/cpu\">Build the CPU tools</a> and <a href=\"#/en/bake/first\">bake skin</a></td>\n<td>A portable <code>.cybssrdf</code> file</td>\n</tr>\n<tr>\n<td>Filter light in a raster pass</td>\n<td><a href=\"#/en/cpu/example\">Evaluate a query</a></td>\n<td>RGB weights, radii, offsets and backlighting</td>\n</tr>\n<tr>\n<td>Sample a path through a surface</td>\n<td><a href=\"#/en/inputs/sampling\">Use the path sampler</a></td>\n<td>Tangent offset, probability density and branch information</td>\n</tr>\n<tr>\n<td>Integrate Vulkan</td>\n<td><a href=\"#/en/vulkan/session\">Record commands</a></td>\n<td>Batch or inline inference</td>\n</tr>\n</tbody></table>\n<p>For a baseline without training, create a <a href=\"#/en/cpu/baseline\">Burley session</a>. For unexpected brightness or missing shaders, use the <a href=\"#/en/help\">troubleshooting guide</a>.</p>\n",
+      "text": "Start with the scene # Light entering a translucent material can leave at a different point. A bidirectional surface scattering reflectance distribution function (BSSRDF) describes this transport. Look at the light passing through the thin shape in the middle, then at the shadow side of the solid sphere. CyBSSRDF trains a small neural network on volumetric random walks. At render time it takes optical properties, thickness, curvature and view direction. Your renderer supplies the geometry and lighting. Compare the same view against a random walk. Pick a workflow # Goal Start here Output Try a model without a GPU Build the CPU tools and bake skin A portable .cybssrdf file Filter light in a raster pass Evaluate a query RGB weights, radii, offsets and backlighting Sample a path through a surface Use the path sampler Tangent offset, probability density and branch information Integrate Vulkan Record commands Batch or inline inference For a baseline without training, create a Burley session . For unexpected brightness or missing shaders, use the troubleshooting guide .",
+      "headings": [
+        {
+          "id": "scene",
+          "text": "Start with the scene",
+          "level": 2
+        },
+        {
+          "id": "workflow",
+          "text": "Pick a workflow",
+          "level": 2
+        }
+      ],
+      "anchors": [],
+      "searchSections": [
+        {
+          "anchor": "scene",
+          "start": 23,
+          "end": 552
+        },
+        {
+          "anchor": "workflow",
+          "start": 571,
+          "end": 1079
+        }
+      ],
+      "languages": [],
+      "code": "",
+      "assets": [
+        "assets/renders/cybssrdf_pt.png"
+      ],
+      "links": [
+        "#/en/compare/reference",
+        "#/en/build/cpu",
+        "#/en/bake/first",
+        "#/en/cpu/example",
+        "#/en/inputs/sampling",
+        "#/en/vulkan/session",
+        "#/en/cpu/baseline",
+        "#/en/help"
+      ],
+      "kind": "guide"
+    },
+    {
+      "id": "vulkan",
+      "title": "Integrate Vulkan and Slang",
+      "description": "Upload weights, select a backend and supply external shader binaries.",
+      "section": "Integration",
+      "parent": "inputs",
+      "order": 5,
+      "revision": "1",
+      "locale": "en",
+      "html": "<h2 id=\"session\">Prepare a session<a class=\"heading-anchor\" href=\"#/en/vulkan/session\" aria-label=\"Link to Prepare a session\">#</a></h2><p>Include <code>&lt;cybssrdf/vk/session_vk.hpp&gt;</code> and link <code>cybssrdf::vk</code>. The host owns the Vulkan device, queue and synchronization.</p>\n<ol>\n<li>Pass a CyNNL <code>VkContext</code> or <code>ExternalVkContext</code>, the model and a <code>VkBssrdfSessionCreateInfo</code> to <code>cybssrdf::vk::VkBssrdfSession::create</code>. Check the returned result. Keep the device alive until all dependent resources are released.</li>\n<li>Reserve <code>uploadStagingBytes()</code> in a caller-owned <code>StagingRange</code> and call <code>recordUploadWeights</code>. Submit the commands and keep the staging memory intact until the upload completes. Tools can call <code>uploadWeightsSync</code> with a queue and command pool.</li>\n<li>Pack <a href=\"#/en/inputs/query\">16 floats per query</a>. Supply input and output buffer slices and the sample count to <code>recordInferBatch</code>. Allocate 16 output floats per sample. Synchronize before consuming the results. Check <code>activeInferBackend()</code>, which depends on the device and network shape.</li>\n</ol>\n<p>Batch inference can use FP16, DP4a, cooperative matrices or cooperative vectors. <code>recordEvalInline</code> can use buffer device addresses (BDA) or buffer bindings. Leave <code>outputDecoded</code> false to preserve all raw outputs for a later decode. The compact decoded layout omits the green far-lobe fraction.</p>\n<h2 id=\"inline\">Evaluate inside a shader<a class=\"heading-anchor\" href=\"#/en/vulkan/inline\" aria-label=\"Link to Evaluate inside a shader\">#</a></h2><p>Add both public Slang module directories to the import path. For BDA, check <code>bdaInlineActive()</code> and <code>inlineAddresses()</code>, then bind the descriptor from <code>inlineDescBuffer()</code>. Supply geometry and view in <code>q</code> before calling this helper.</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>hlsl</span><button type=\"button\" data-copy-code>Copy</button></div><pre><code class=\"language-hlsl\"><span class=\"code-line\" id=\"L1\" data-line=\"1\">import cynnl<span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L2\" data-line=\"2\">import cybssrdf<span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L3\" data-line=\"3\"> </span><span class=\"code-line\" id=\"L4\" data-line=\"4\">CyBssrdfRealTimeResult <span class=\"token function\">shadeSkin</span><span class=\"token punctuation\">(</span></span><span class=\"code-line\" id=\"L5\" data-line=\"5\">    CynnlInlineEvalDesc desc<span class=\"token punctuation\">,</span> CynnlInlineAddresses net<span class=\"token punctuation\">,</span></span><span class=\"code-line\" id=\"L6\" data-line=\"6\">    CyBssrdfSurfaceQuery q<span class=\"token punctuation\">)</span></span><span class=\"code-line\" id=\"L7\" data-line=\"7\"><span class=\"token punctuation\">{</span></span><span class=\"code-line\" id=\"L8\" data-line=\"8\">    q<span class=\"token punctuation\">.</span>optical <span class=\"token operator\">=</span> <span class=\"token function\">cybssrdfGetMaterialPreset</span><span class=\"token punctuation\">(</span>CYBSSRDF_MAT_SKIN<span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L9\" data-line=\"9\">    CyBssrdfDecodedParams dec <span class=\"token operator\">=</span> <span class=\"token function\">cybssrdfEvalInline</span><span class=\"token punctuation\">(</span></span><span class=\"code-line\" id=\"L10\" data-line=\"10\">        desc<span class=\"token punctuation\">,</span> <span class=\"token number\">0u</span><span class=\"token punctuation\">,</span> net<span class=\"token punctuation\">,</span> q<span class=\"token punctuation\">,</span> <span class=\"token function\">cybssrdfDefaultDecodeConstants</span><span class=\"token punctuation\">(</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L11\" data-line=\"11\">    <span class=\"token keyword\">return</span> <span class=\"token function\">cybssrdfEvalRealTime</span><span class=\"token punctuation\">(</span>dec<span class=\"token punctuation\">,</span> <span class=\"token function\">cybssrdfReferenceMfp</span><span class=\"token punctuation\">(</span>q<span class=\"token punctuation\">.</span>optical<span class=\"token punctuation\">)</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L12\" data-line=\"12\"><span class=\"token punctuation\">}</span></span></code></pre></div><p>For the path mode, use <code>cybssrdfSamplePathTrace(dec, cybssrdfReferenceMfp(q.optical), u0, u1, u2, u3)</code>. For a binding-based variant use <code>inlineBindings()</code> and <code>CynnlInlineBuffers</code>. The separate <code>cybssrdf_coopvec</code> module requires device support. Check <code>coopVecInlineActive()</code> before choosing it.</p>\n<h2 id=\"external\">Load external SPIR-V<a class=\"heading-anchor\" href=\"#/en/vulkan/external\" aria-label=\"Link to Load external SPIR-V\">#</a></h2><div class=\"code-block\"><div class=\"code-toolbar\"><span>sh</span><button type=\"button\" data-copy-code>Copy</button></div><pre><code class=\"language-bash\"><span class=\"code-line\" id=\"code-2-L1\" data-line=\"1\">cmake <span class=\"token parameter variable\">--preset</span> vk-noembed</span><span class=\"code-line\" id=\"code-2-L2\" data-line=\"2\">cmake <span class=\"token parameter variable\">--build</span> <span class=\"token parameter variable\">--preset</span> vk-noembed <span class=\"token parameter variable\">--parallel</span></span><span class=\"code-line\" id=\"code-2-L3\" data-line=\"3\">ctest --test-dir build/vk-noembed --output-on-failure</span></code></pre></div><p>Distribute the files from <code>build/vk-noembed/src/vk/spirv/</code>. Call <code>SpirvLibrary::loadDirectory</code>, check the result, and assign the library address to <code>VkBssrdfSessionCreateInfo::shaderSource</code> before session creation. Keep it alive for lazily created programs. For GPU baking, set <code>BakeConfig::spirvDirectory</code>.</p>\n",
+      "text": "Prepare a session # Include <cybssrdf/vk/session_vk.hpp> and link cybssrdf::vk . The host owns the Vulkan device, queue and synchronization. Pass a CyNNL VkContext or ExternalVkContext , the model and a VkBssrdfSessionCreateInfo to cybssrdf::vk::VkBssrdfSession::create . Check the returned result. Keep the device alive until all dependent resources are released. Reserve uploadStagingBytes() in a caller-owned StagingRange and call recordUploadWeights . Submit the commands and keep the staging memory intact until the upload completes. Tools can call uploadWeightsSync with a queue and command pool. Pack 16 floats per query . Supply input and output buffer slices and the sample count to recordInferBatch . Allocate 16 output floats per sample. Synchronize before consuming the results. Check activeInferBackend() , which depends on the device and network shape. Batch inference can use FP16, DP4a, cooperative matrices or cooperative vectors. recordEvalInline can use buffer device addresses (BDA) or buffer bindings. Leave outputDecoded false to preserve all raw outputs for a later decode. The compact decoded layout omits the green far-lobe fraction. Evaluate inside a shader # Add both public Slang module directories to the import path. For BDA, check bdaInlineActive() and inlineAddresses() , then bind the descriptor from inlineDescBuffer() . Supply geometry and view in q before calling this helper. hlsl Copy import cynnl ; import cybssrdf ; CyBssrdfRealTimeResult shadeSkin ( CynnlInlineEvalDesc desc , CynnlInlineAddresses net , CyBssrdfSurfaceQuery q ) { q . optical = cybssrdfGetMaterialPreset ( CYBSSRDF_MAT_SKIN ) ; CyBssrdfDecodedParams dec = cybssrdfEvalInline ( desc , 0u , net , q , cybssrdfDefaultDecodeConstants ( ) ) ; return cybssrdfEvalRealTime ( dec , cybssrdfReferenceMfp ( q . optical ) ) ; } For the path mode, use cybssrdfSamplePathTrace(dec, cybssrdfReferenceMfp(q.optical), u0, u1, u2, u3) . For a binding-based variant use inlineBindings() and CynnlInlineBuffers . The separate cybssrdf_coopvec module requires device support. Check coopVecInlineActive() before choosing it. Load external SPIR-V # sh Copy cmake --preset vk-noembed cmake --build --preset vk-noembed --parallel ctest --test-dir build/vk-noembed --output-on-failure Distribute the files from build/vk-noembed/src/vk/spirv/ . Call SpirvLibrary::loadDirectory , check the result, and assign the library address to VkBssrdfSessionCreateInfo::shaderSource before session creation. Keep it alive for lazily created programs. For GPU baking, set BakeConfig::spirvDirectory . import cynnl; import cybssrdf; CyBssrdfRealTimeResult shadeSkin( CynnlInlineEvalDesc desc, CynnlInlineAddresses net, CyBssrdfSurfaceQuery q) { q.optical = cybssrdfGetMaterialPreset(CYBSSRDF_MAT_SKIN); CyBssrdfDecodedParams dec = cybssrdfEvalInline( desc, 0u, net, q, cybssrdfDefaultDecodeConstants()); return cybssrdfEvalRealTime(dec, cybssrdfReferenceMfp(q.optical)); } cmake --preset vk-noembed cmake --build --preset vk-noembed --parallel ctest --test-dir build/vk-noembed --output-on-failure",
+      "headings": [
+        {
+          "id": "session",
+          "text": "Prepare a session",
+          "level": 2
+        },
+        {
+          "id": "inline",
+          "text": "Evaluate inside a shader",
+          "level": 2
+        },
+        {
+          "id": "external",
+          "text": "Load external SPIR-V",
+          "level": 2
+        }
+      ],
+      "anchors": [
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5",
+        "L6",
+        "L7",
+        "L8",
+        "L9",
+        "L10",
+        "L11",
+        "L12",
+        "code-2-L1",
+        "code-2-L2",
+        "code-2-L3"
+      ],
+      "searchSections": [
+        {
+          "anchor": "session",
+          "start": 20,
+          "end": 1158
+        },
+        {
+          "anchor": "inline",
+          "start": 1186,
+          "end": 2111
+        },
+        {
+          "anchor": "external",
+          "start": 2135,
+          "end": 2570
+        }
+      ],
+      "languages": [
+        "hlsl",
+        "bash"
+      ],
+      "code": "import cynnl;\nimport cybssrdf;\n\nCyBssrdfRealTimeResult shadeSkin(\n    CynnlInlineEvalDesc desc, CynnlInlineAddresses net,\n    CyBssrdfSurfaceQuery q)\n{\n    q.optical = cybssrdfGetMaterialPreset(CYBSSRDF_MAT_SKIN);\n    CyBssrdfDecodedParams dec = cybssrdfEvalInline(\n        desc, 0u, net, q, cybssrdfDefaultDecodeConstants());\n    return cybssrdfEvalRealTime(dec, cybssrdfReferenceMfp(q.optical));\n}\ncmake --preset vk-noembed\ncmake --build --preset vk-noembed --parallel\nctest --test-dir build/vk-noembed --output-on-failure",
+      "assets": [],
+      "links": [
+        "#/en/inputs/query"
+      ],
+      "kind": "guide"
+    },
+    {
+      "id": "bake",
+      "title": "Entraîner un modèle de matériau",
+      "description": "Produire les marches aléatoires, ajuster le budget et enregistrer le modèle.",
+      "section": "Démarrage",
+      "parent": "overview",
+      "order": 2,
+      "sourceRevision": "1",
+      "locale": "fr",
+      "html": "<h2 id=\"first\">Produire un petit fichier<a class=\"heading-anchor\" href=\"#/fr/bake/first\" aria-label=\"Lien vers Produire un petit fichier\">#</a></h2><p>Après la <a href=\"#/fr/build/cpu\">compilation CPU</a>, lancez cette commande depuis la racine du dépôt. Les huit mises à jour permettent de parcourir toutes les étapes. Prévoyez un entraînement plus long avant de juger la qualité visuelle.</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>sh</span><button type=\"button\" data-copy-code>Copier</button></div><pre><code class=\"language-bash\"><span class=\"code-line\" id=\"L1\" data-line=\"1\">./build/cpu-release/cybssrdf-bake <span class=\"token parameter variable\">--backend</span> cpu <span class=\"token parameter variable\">--preset</span> tiny <span class=\"token parameter variable\">--material</span> skin <span class=\"token parameter variable\">--steps</span> <span class=\"token number\">8</span> <span class=\"token parameter variable\">--batch</span> <span class=\"token number\">64</span> <span class=\"token parameter variable\">--output</span> build/cpu-release/smoke.cybssrdf</span></code></pre></div><p>Le terminal affiche le périphérique choisi, la perte et le chemin du fichier. Avec 64 exemples par étape et 32 trajets par exemple, cet essai simule 16 384 trajets. <a href=\"#/fr/cpu/example\">Chargez le fichier en C++</a>.</p>\n<h2 id=\"options\">Régler le budget d’entraînement<a class=\"heading-anchor\" href=\"#/fr/bake/options\" aria-label=\"Lien vers Régler le budget d’entraînement\">#</a></h2><table>\n<thead>\n<tr>\n<th>Option</th>\n<th>Par défaut</th>\n<th>Effet</th>\n</tr>\n</thead>\n<tbody><tr>\n<td><code>--backend</code></td>\n<td><code>auto</code></td>\n<td>Essaie le GPU si disponible à la compilation, puis le CPU. Imposez <code>cpu</code> ou <code>gpu</code> pour les comparaisons.</td>\n</tr>\n<tr>\n<td><code>--preset</code></td>\n<td><code>balanced</code></td>\n<td>Couches cachées de <code>tiny</code> 2 × 16, <code>balanced</code> 2 × 32 ou <code>ultra</code> 3 × 48.</td>\n</tr>\n<tr>\n<td><code>--material</code></td>\n<td><code>universal</code></td>\n<td>Variez les matériaux ou choisissez <code>skin</code>, <code>wax</code>, <code>marble</code>, <code>jade</code> ou <code>leaf</code>.</td>\n</tr>\n<tr>\n<td><code>--steps</code></td>\n<td>400</td>\n<td>Nombre de mises à jour de l’optimiseur</td>\n</tr>\n<tr>\n<td><code>--batch</code></td>\n<td>4096</td>\n<td>Exemples par mise à jour</td>\n</tr>\n<tr>\n<td><code>--walks</code></td>\n<td>32</td>\n<td>Trajets aléatoires par exemple. Une valeur élevée réduit le bruit des cibles et augmente le coût.</td>\n</tr>\n<tr>\n<td><code>--lr</code></td>\n<td>0.003</td>\n<td>Taux d’apprentissage d’Adam</td>\n</tr>\n<tr>\n<td><code>--seed</code></td>\n<td>42</td>\n<td>Graine pour répéter un calcul avec le même moteur</td>\n</tr>\n<tr>\n<td><code>--device</code></td>\n<td>vide</td>\n<td>Filtre sur une partie du nom du périphérique Vulkan</td>\n</tr>\n<tr>\n<td><code>--output</code> ou <code>-o</code></td>\n<td><code>model.cybssrdf</code></td>\n<td>Chemin dans un dossier existant accessible en écriture</td>\n</tr>\n</tbody></table>\n<h2 id=\"gpu\">Entraîner avec Vulkan<a class=\"heading-anchor\" href=\"#/fr/bake/gpu\" aria-label=\"Lien vers Entraîner avec Vulkan\">#</a></h2><div class=\"code-block\"><div class=\"code-toolbar\"><span>sh</span><button type=\"button\" data-copy-code>Copier</button></div><pre><code class=\"language-bash\"><span class=\"code-line\" id=\"code-2-L1\" data-line=\"1\">./build/vk-release/cybssrdf-bake <span class=\"token parameter variable\">--backend</span> gpu <span class=\"token parameter variable\">--preset</span> balanced <span class=\"token parameter variable\">--material</span> skin <span class=\"token parameter variable\">--steps</span> <span class=\"token number\">400</span> <span class=\"token parameter variable\">--batch</span> <span class=\"token number\">4096</span> <span class=\"token parameter variable\">--walks</span> <span class=\"token number\">32</span> <span class=\"token parameter variable\">--output</span> skin.cybssrdf</span></code></pre></div><p>Ce réglage demande 52 428 800 trajets. Si vous avez plusieurs GPU, sélectionnez-en un avec <code>--device</code>. Pour passer au CPU, adaptez le dossier de l’exécutable et l’option <code>--backend</code>. Un lot plus petit réduit la mémoire nécessaire. Observez la convergence avant de réduire le nombre d’étapes.</p>\n<h2 id=\"api\">Entraîner depuis une application<a class=\"heading-anchor\" href=\"#/fr/bake/api\" aria-label=\"Lien vers Entraîner depuis une application\">#</a></h2><p>Incluez <code>&lt;cybssrdf/bake/baker.hpp&gt;</code> et transmettez un <code>BakeConfig</code> à <code>bakeModel</code>. En cas de succès, <code>BakeResult</code> contient <code>model</code> et <code>stats</code>. Consultez <code>stats.usedBackend</code> et <code>stats.finalBreakdown</code> pour distinguer un repli sur le CPU d’un problème d’apprentissage. Appelez <code>saveModelToFile</code> depuis <code>&lt;cybssrdf/core/serializer.hpp&gt;</code> et contrôlez le statut renvoyé.</p>\n",
+      "text": "Produire un petit fichier # Après la compilation CPU , lancez cette commande depuis la racine du dépôt. Les huit mises à jour permettent de parcourir toutes les étapes. Prévoyez un entraînement plus long avant de juger la qualité visuelle. sh Copier ./build/cpu-release/cybssrdf-bake --backend cpu --preset tiny --material skin --steps 8 --batch 64 --output build/cpu-release/smoke.cybssrdf Le terminal affiche le périphérique choisi, la perte et le chemin du fichier. Avec 64 exemples par étape et 32 trajets par exemple, cet essai simule 16 384 trajets. Chargez le fichier en C++ . Régler le budget d’entraînement # Option Par défaut Effet --backend auto Essaie le GPU si disponible à la compilation, puis le CPU. Imposez cpu ou gpu pour les comparaisons. --preset balanced Couches cachées de tiny 2 × 16, balanced 2 × 32 ou ultra 3 × 48. --material universal Variez les matériaux ou choisissez skin , wax , marble , jade ou leaf . --steps 400 Nombre de mises à jour de l’optimiseur --batch 4096 Exemples par mise à jour --walks 32 Trajets aléatoires par exemple. Une valeur élevée réduit le bruit des cibles et augmente le coût. --lr 0.003 Taux d’apprentissage d’Adam --seed 42 Graine pour répéter un calcul avec le même moteur --device vide Filtre sur une partie du nom du périphérique Vulkan --output ou -o model.cybssrdf Chemin dans un dossier existant accessible en écriture Entraîner avec Vulkan # sh Copier ./build/vk-release/cybssrdf-bake --backend gpu --preset balanced --material skin --steps 400 --batch 4096 --walks 32 --output skin.cybssrdf Ce réglage demande 52 428 800 trajets. Si vous avez plusieurs GPU, sélectionnez-en un avec --device . Pour passer au CPU, adaptez le dossier de l’exécutable et l’option --backend . Un lot plus petit réduit la mémoire nécessaire. Observez la convergence avant de réduire le nombre d’étapes. Entraîner depuis une application # Incluez <cybssrdf/bake/baker.hpp> et transmettez un BakeConfig à bakeModel . En cas de succès, BakeResult contient model et stats . Consultez stats.usedBackend et stats.finalBreakdown pour distinguer un repli sur le CPU d’un problème d’apprentissage. Appelez saveModelToFile depuis <cybssrdf/core/serializer.hpp> et contrôlez le statut renvoyé. ./build/cpu-release/cybssrdf-bake --backend cpu --preset tiny --material skin --steps 8 --batch 64 --output build/cpu-release/smoke.cybssrdf ./build/vk-release/cybssrdf-bake --backend gpu --preset balanced --material skin --steps 400 --batch 4096 --walks 32 --output skin.cybssrdf",
+      "headings": [
+        {
+          "id": "first",
+          "text": "Produire un petit fichier",
+          "level": 2
+        },
+        {
+          "id": "options",
+          "text": "Régler le budget d’entraînement",
+          "level": 2
+        },
+        {
+          "id": "gpu",
+          "text": "Entraîner avec Vulkan",
+          "level": 2
+        },
+        {
+          "id": "api",
+          "text": "Entraîner depuis une application",
+          "level": 2
+        }
+      ],
+      "anchors": [
+        "L1",
+        "code-2-L1"
+      ],
+      "searchSections": [
+        {
+          "anchor": "first",
+          "start": 28,
+          "end": 583
+        },
+        {
+          "anchor": "options",
+          "start": 618,
+          "end": 1381
+        },
+        {
+          "anchor": "gpu",
+          "start": 1406,
+          "end": 1845
+        },
+        {
+          "anchor": "api",
+          "start": 1881,
+          "end": 2225
+        }
+      ],
+      "languages": [
+        "bash"
+      ],
+      "code": "./build/cpu-release/cybssrdf-bake --backend cpu --preset tiny --material skin --steps 8 --batch 64 --output build/cpu-release/smoke.cybssrdf\n./build/vk-release/cybssrdf-bake --backend gpu --preset balanced --material skin --steps 400 --batch 4096 --walks 32 --output skin.cybssrdf",
+      "assets": [],
+      "links": [
+        "#/fr/build/cpu",
+        "#/fr/cpu/example"
+      ],
+      "kind": "guide",
+      "revision": "23d9279e3d87"
+    },
+    {
+      "id": "build",
+      "title": "Compiler la bibliothèque et les outils",
+      "description": "Préparer CyNNL, choisir un préréglage CMake et retrouver les exécutables.",
+      "section": "Démarrage",
+      "parent": "overview",
+      "order": 1,
+      "sourceRevision": "1",
+      "locale": "fr",
+      "html": "<h2 id=\"source\">Récupérer les sources<a class=\"heading-anchor\" href=\"#/fr/build/source\" aria-label=\"Lien vers Récupérer les sources\">#</a></h2><p>Prévoyez CMake 3.23 ou ultérieur, Ninja, un compilateur C et un compilateur C++20. Sous Windows, ouvrez une invite de commandes développeur x64 de Visual Studio. Placez les dépôts côte à côte dans un nouveau dossier. Ces commandes sélectionnent la révision de CyNNL 0.4.0 utilisée par le projet.</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>sh</span><button type=\"button\" data-copy-code>Copier</button></div><pre><code class=\"language-bash\"><span class=\"code-line\" id=\"L1\" data-line=\"1\"><span class=\"token function\">git</span> clone https://github.com/MrMybal/CyNNL.git</span><span class=\"code-line\" id=\"L2\" data-line=\"2\"><span class=\"token function\">git</span> <span class=\"token parameter variable\">-C</span> CyNNL checkout <span class=\"token parameter variable\">--detach</span> e2d1a90b2505ab5409361ef04d010060493e0131</span><span class=\"code-line\" id=\"L3\" data-line=\"3\"><span class=\"token function\">git</span> clone https://github.com/MrMybal/CyBSSRDF.git</span><span class=\"code-line\" id=\"L4\" data-line=\"4\"><span class=\"token builtin class-name\">cd</span> CyBSSRDF</span></code></pre></div><p>Si CyNNL existe déjà ailleurs, ajoutez <code>-DCYNNL_DIR=/chemin/vers/CyNNL</code> à la configuration. En l’absence des sources, CMake recherche un paquet CyNNL 0.4. Utilisez les sources pour suivre le parcours Vulkan ci-dessous.</p>\n<h2 id=\"cpu\">Compiler pour le CPU<a class=\"heading-anchor\" href=\"#/fr/build/cpu\" aria-label=\"Lien vers Compiler pour le CPU\">#</a></h2><div class=\"code-block\"><div class=\"code-toolbar\"><span>sh</span><button type=\"button\" data-copy-code>Copier</button></div><pre><code class=\"language-bash\"><span class=\"code-line\" id=\"code-2-L1\" data-line=\"1\">cmake <span class=\"token parameter variable\">--preset</span> cpu-release</span><span class=\"code-line\" id=\"code-2-L2\" data-line=\"2\">cmake <span class=\"token parameter variable\">--build</span> <span class=\"token parameter variable\">--preset</span> cpu-release <span class=\"token parameter variable\">--parallel</span></span><span class=\"code-line\" id=\"code-2-L3\" data-line=\"3\">ctest <span class=\"token parameter variable\">--preset</span> cpu-release</span></code></pre></div><p>Exécutez <code>./build/cpu-release/cybssrdf-bake --help</code> pour afficher les options d’entraînement. Cette configuration fonctionne sans Vulkan ni compilateur de shaders. Pour les symboles et assertions, configurez et compilez <code>cpu-debug</code> puis lancez <code>ctest --test-dir build/cpu-debug --output-on-failure</code>.</p>\n<h2 id=\"gpu\">Compiler pour Vulkan<a class=\"heading-anchor\" href=\"#/fr/build/gpu\" aria-label=\"Lien vers Compiler pour Vulkan\">#</a></h2><p>Utilisez un pilote Vulkan 1.3 ou 1.4 et Slang. CyNNL peut trouver <code>slangc</code> dans le PATH ou télécharger la version prévue sur les plateformes prises en charge. Pour imposer un exécutable local, ajoutez <code>-DCYNNL_SLANGC_PATH=/chemin/vers/slangc</code> à la configuration.</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>sh</span><button type=\"button\" data-copy-code>Copier</button></div><pre><code class=\"language-bash\"><span class=\"code-line\" id=\"code-3-L1\" data-line=\"1\">cmake <span class=\"token parameter variable\">--preset</span> vk-release</span><span class=\"code-line\" id=\"code-3-L2\" data-line=\"2\">cmake <span class=\"token parameter variable\">--build</span> <span class=\"token parameter variable\">--preset</span> vk-release <span class=\"token parameter variable\">--parallel</span></span><span class=\"code-line\" id=\"code-3-L3\" data-line=\"3\">ctest <span class=\"token parameter variable\">--preset</span> vk-release</span></code></pre></div><p>La configuration Vulkan par défaut intègre les programmes compilés. Pour les distribuer séparément, consultez <a href=\"#/fr/vulkan/external\">SPIR-V externe</a>. Lancez <a href=\"#/fr/bake/gpu\">l’entraînement</a> ou le <a href=\"#/fr/compare/run\">banc d’essai</a> depuis la racine de CyBSSRDF.</p>\n<h2 id=\"link\">Lier une application hôte<a class=\"heading-anchor\" href=\"#/fr/build/link\" aria-label=\"Lien vers Lier une application hôte\">#</a></h2><p>Si votre application CPU définit déjà la cible <code>renderer</code>, placez la bibliothèque dans <code>external/CyBSSRDF</code> et CyNNL dans <code>external/CyNNL</code>. Réglez l’option Vulkan avant d’ajouter la bibliothèque.</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>cmake</span><button type=\"button\" data-copy-code>Copier</button></div><pre><code class=\"language-cmake\"><span class=\"code-line\" id=\"code-4-L1\" data-line=\"1\"><span class=\"token keyword\">set</span><span class=\"token punctuation\">(</span>CYBSSRDF_ENABLE_VULKAN <span class=\"token boolean\">OFF</span> <span class=\"token variable\">CACHE</span> BOOL <span class=\"token string\">\"\"</span><span class=\"token punctuation\">)</span></span><span class=\"code-line\" id=\"code-4-L2\" data-line=\"2\"><span class=\"token keyword\">add_subdirectory</span><span class=\"token punctuation\">(</span>external/CyBSSRDF<span class=\"token punctuation\">)</span></span><span class=\"code-line\" id=\"code-4-L3\" data-line=\"3\"><span class=\"token keyword\">target_link_libraries</span><span class=\"token punctuation\">(</span>renderer <span class=\"token namespace\">PRIVATE</span> <span class=\"token inserted class-name\">cybssrdf::core</span><span class=\"token punctuation\">)</span></span></code></pre></div><p>Liez <code>cybssrdf::bake</code> pour entraîner le réseau dans l’application. Activez Vulkan et liez <code>cybssrdf::vk</code> pour l’évaluation GPU. En sous-projet, l’outil en ligne de commande, le banc d’essai et les tests sont désactivés par défaut.</p>\n",
+      "text": "Récupérer les sources # Prévoyez CMake 3.23 ou ultérieur, Ninja, un compilateur C et un compilateur C++20. Sous Windows, ouvrez une invite de commandes développeur x64 de Visual Studio. Placez les dépôts côte à côte dans un nouveau dossier. Ces commandes sélectionnent la révision de CyNNL 0.4.0 utilisée par le projet. sh Copier git clone https://github.com/MrMybal/CyNNL.git git -C CyNNL checkout --detach e2d1a90b2505ab5409361ef04d010060493e0131 git clone https://github.com/MrMybal/CyBSSRDF.git cd CyBSSRDF Si CyNNL existe déjà ailleurs, ajoutez -DCYNNL_DIR=/chemin/vers/CyNNL à la configuration. En l’absence des sources, CMake recherche un paquet CyNNL 0.4. Utilisez les sources pour suivre le parcours Vulkan ci-dessous. Compiler pour le CPU # sh Copier cmake --preset cpu-release cmake --build --preset cpu-release --parallel ctest --preset cpu-release Exécutez ./build/cpu-release/cybssrdf-bake --help pour afficher les options d’entraînement. Cette configuration fonctionne sans Vulkan ni compilateur de shaders. Pour les symboles et assertions, configurez et compilez cpu-debug puis lancez ctest --test-dir build/cpu-debug --output-on-failure . Compiler pour Vulkan # Utilisez un pilote Vulkan 1.3 ou 1.4 et Slang. CyNNL peut trouver slangc dans le PATH ou télécharger la version prévue sur les plateformes prises en charge. Pour imposer un exécutable local, ajoutez -DCYNNL_SLANGC_PATH=/chemin/vers/slangc à la configuration. sh Copier cmake --preset vk-release cmake --build --preset vk-release --parallel ctest --preset vk-release La configuration Vulkan par défaut intègre les programmes compilés. Pour les distribuer séparément, consultez SPIR-V externe . Lancez l’entraînement ou le banc d’essai depuis la racine de CyBSSRDF. Lier une application hôte # Si votre application CPU définit déjà la cible renderer , placez la bibliothèque dans external/CyBSSRDF et CyNNL dans external/CyNNL . Réglez l’option Vulkan avant d’ajouter la bibliothèque. cmake Copier set ( CYBSSRDF_ENABLE_VULKAN OFF CACHE BOOL \"\" ) add_subdirectory ( external/CyBSSRDF ) target_link_libraries ( renderer PRIVATE cybssrdf::core ) Liez cybssrdf::bake pour entraîner le réseau dans l’application. Activez Vulkan et liez cybssrdf::vk pour l’évaluation GPU. En sous-projet, l’outil en ligne de commande, le banc d’essai et les tests sont désactivés par défaut. git clone https://github.com/MrMybal/CyNNL.git git -C CyNNL checkout --detach e2d1a90b2505ab5409361ef04d010060493e0131 git clone https://github.com/MrMybal/CyBSSRDF.git cd CyBSSRDF cmake --preset cpu-release cmake --build --preset cpu-release --parallel ctest --preset cpu-release cmake --preset vk-release cmake --build --preset vk-release --parallel ctest --preset vk-release set(CYBSSRDF_ENABLE_VULKAN OFF CACHE BOOL \"\") add_subdirectory(external/CyBSSRDF) target_link_libraries(renderer PRIVATE cybssrdf::core)",
+      "headings": [
+        {
+          "id": "source",
+          "text": "Récupérer les sources",
+          "level": 2
+        },
+        {
+          "id": "cpu",
+          "text": "Compiler pour le CPU",
+          "level": 2
+        },
+        {
+          "id": "gpu",
+          "text": "Compiler pour Vulkan",
+          "level": 2
+        },
+        {
+          "id": "link",
+          "text": "Lier une application hôte",
+          "level": 2
+        }
+      ],
+      "anchors": [
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "code-2-L1",
+        "code-2-L2",
+        "code-2-L3",
+        "code-3-L1",
+        "code-3-L2",
+        "code-3-L3",
+        "code-4-L1",
+        "code-4-L2",
+        "code-4-L3"
+      ],
+      "searchSections": [
+        {
+          "anchor": "source",
+          "start": 24,
+          "end": 727
+        },
+        {
+          "anchor": "cpu",
+          "start": 751,
+          "end": 1155
+        },
+        {
+          "anchor": "gpu",
+          "start": 1179,
+          "end": 1742
+        },
+        {
+          "anchor": "link",
+          "start": 1771,
+          "end": 2347
+        }
+      ],
+      "languages": [
+        "bash",
+        "cmake"
+      ],
+      "code": "git clone https://github.com/MrMybal/CyNNL.git\ngit -C CyNNL checkout --detach e2d1a90b2505ab5409361ef04d010060493e0131\ngit clone https://github.com/MrMybal/CyBSSRDF.git\ncd CyBSSRDF\ncmake --preset cpu-release\ncmake --build --preset cpu-release --parallel\nctest --preset cpu-release\ncmake --preset vk-release\ncmake --build --preset vk-release --parallel\nctest --preset vk-release\nset(CYBSSRDF_ENABLE_VULKAN OFF CACHE BOOL \"\")\nadd_subdirectory(external/CyBSSRDF)\ntarget_link_libraries(renderer PRIVATE cybssrdf::core)",
+      "assets": [],
+      "links": [
+        "#/fr/vulkan/external",
+        "#/fr/bake/gpu",
+        "#/fr/compare/run"
+      ],
+      "kind": "guide",
+      "revision": "5e4fbaf9cafa"
+    },
+    {
+      "id": "compare",
+      "title": "Comparer les rendus",
+      "description": "Interpréter la scène à contre-jour, les temps de calcul et la carte d’erreur.",
+      "section": "Analyse",
+      "order": 6,
+      "sourceRevision": "1",
+      "locale": "fr",
+      "html": "<h2 id=\"run\">Reproduire la comparaison<a class=\"heading-anchor\" href=\"#/fr/compare/run\" aria-label=\"Lien vers Reproduire la comparaison\">#</a></h2><p>Après la <a href=\"#/fr/build/gpu\">compilation Vulkan</a>, lancez le banc d’essai sur un périphérique prenant en charge les adresses de tampons.</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>sh</span><button type=\"button\" data-copy-code>Copier</button></div><pre><code class=\"language-bash\"><span class=\"code-line\" id=\"L1\" data-line=\"1\">./build/vk-release/cybssrdf-bench --dump-images build/manual-renders <span class=\"token parameter variable\">--spp</span> <span class=\"token number\">4</span> --dump-width <span class=\"token number\">640</span></span></code></pre></div><p>Par défaut, le banc entraîne les réseaux Universal sur 600 étapes. <code>--spp 4</code> règle les échantillons par pixel pour les chronométrages en 1080p et 1440p. La passe de qualité ci-dessous utilise des nombres fixes d’échantillons et produit cinq fichiers PPM. Utilisez <code>--device</code> pour sélectionner le GPU et <code>--skip-ultra</code> pour omettre le réseau le plus large.</p>\n<h2 id=\"reference\">Marche aléatoire et Balanced<a class=\"heading-anchor\" href=\"#/fr/compare/reference\" aria-label=\"Lien vers Marche aléatoire et Balanced\">#</a></h2><p>Déplacez le séparateur sur la sphère pour comparer la référence plus sombre et bruitée au rendu neuronal plus lisse. La référence utilise jusqu’à 16 rebonds et 512 échantillons par pixel. Balanced échantillonne les trajets à raison de 32 échantillons par pixel. La teinte de l’ombre sur la sphère diffère même si les deux méthodes transmettent la lumière à travers la lame.</p>\n<figure data-cydoc-module=\"image\" data-cydoc-id=\"reference\" data-config=\"{&quot;id&quot;:&quot;reference&quot;,&quot;src&quot;:&quot;assets/renders/gt_random_walk.png&quot;,&quot;compare&quot;:&quot;assets/renders/cybssrdf_pt.png&quot;,&quot;labels&quot;:[&quot;Marche aléatoire&quot;,&quot;Balanced · Mode 1&quot;],&quot;alt&quot;:&quot;Transport de référence et transport appris sur les mêmes trois objets&quot;,&quot;controls&quot;:&quot;minimal&quot;}\"><img src=\"assets/renders/gt_random_walk.png\" alt=\"Transport de référence et transport appris sur les mêmes trois objets\" loading=\"lazy\" decoding=\"async\"></figure><h2 id=\"burley\">Ce que change Burley<a class=\"heading-anchor\" href=\"#/fr/compare/burley\" aria-label=\"Lien vers Ce que change Burley\">#</a></h2><p>Comparez la lame centrale et le bord du cylindre de cire. L’approximation analytique donne une teinte rose à la lame. Dans l’image neuronale, le contre-jour éclaire davantage sa silhouette.</p>\n<figure data-cydoc-module=\"image\" data-cydoc-id=\"baseline\" data-config=\"{&quot;id&quot;:&quot;baseline&quot;,&quot;src&quot;:&quot;assets/renders/burley_dipole.png&quot;,&quot;compare&quot;:&quot;assets/renders/cybssrdf_pt.png&quot;,&quot;labels&quot;:[&quot;Burley&quot;,&quot;Balanced · Mode 1&quot;],&quot;alt&quot;:&quot;Rendus analytique et neuronal sous le même éclairage&quot;,&quot;controls&quot;:&quot;minimal&quot;}\"><img src=\"assets/renders/burley_dipole.png\" alt=\"Rendus analytique et neuronal sous le même éclairage\" loading=\"lazy\" decoding=\"async\"></figure><h2 id=\"error\">Lire la carte d’erreur<a class=\"heading-anchor\" href=\"#/fr/compare/error\" aria-label=\"Lien vers Lire la carte d’erreur\">#</a></h2><p>Le bleu indique de faibles écarts et le jaune les plus grands. La carte calcule la moyenne des erreurs absolues par canal divisées par la valeur absolue de référence majorée de 0,05, puis multiplie par 2,5 et borne le résultat. Elle inclut le bruit d’échantillonnage. À scène identique, un PSNR plus élevé et une erreur quadratique moyenne relative plus faible indiquent une meilleure correspondance. Étudiez la zone à contre-jour séparément de l’image entière.</p>\n<figure data-cydoc-module=\"image\" data-cydoc-id=\"error\" data-config=\"{&quot;id&quot;:&quot;error&quot;,&quot;src&quot;:&quot;assets/renders/error_vs_gt.png&quot;,&quot;alt&quot;:&quot;Les fausses couleurs signalent les plus grands écarts sur les objets et le sol&quot;,&quot;controls&quot;:&quot;minimal&quot;}\"><img src=\"assets/renders/error_vs_gt.png\" alt=\"Les fausses couleurs signalent les plus grands écarts sur les objets et le sol\" loading=\"lazy\" decoding=\"async\"></figure><h2 id=\"closeup\">Observer les faibles épaisseurs<a class=\"heading-anchor\" href=\"#/fr/compare/closeup\" aria-label=\"Lien vers Observer les faibles épaisseurs\">#</a></h2><p>Cette vue rapprochée utilise le modèle Balanced. Suivez la variation d’épaisseur de gauche à droite sur la lame centrale. Comparez les temps à résolution, budget d’échantillonnage, moteur d’inférence et taille de modèle identiques.</p>\n<figure data-cydoc-module=\"image\" data-cydoc-id=\"detail\" data-config=\"{&quot;id&quot;:&quot;detail&quot;,&quot;src&quot;:&quot;assets/renders/cybssrdf_backlit_ear.png&quot;,&quot;alt&quot;:&quot;Gros plan sur la lame mince entre les bords de la sphère et du cylindre&quot;,&quot;controls&quot;:&quot;minimal&quot;}\"><img src=\"assets/renders/cybssrdf_backlit_ear.png\" alt=\"Gros plan sur la lame mince entre les bords de la sphère et du cylindre\" loading=\"lazy\" decoding=\"async\"></figure>",
+      "text": "Reproduire la comparaison # Après la compilation Vulkan , lancez le banc d’essai sur un périphérique prenant en charge les adresses de tampons. sh Copier ./build/vk-release/cybssrdf-bench --dump-images build/manual-renders --spp 4 --dump-width 640 Par défaut, le banc entraîne les réseaux Universal sur 600 étapes. --spp 4 règle les échantillons par pixel pour les chronométrages en 1080p et 1440p. La passe de qualité ci-dessous utilise des nombres fixes d’échantillons et produit cinq fichiers PPM. Utilisez --device pour sélectionner le GPU et --skip-ultra pour omettre le réseau le plus large. Marche aléatoire et Balanced # Déplacez le séparateur sur la sphère pour comparer la référence plus sombre et bruitée au rendu neuronal plus lisse. La référence utilise jusqu’à 16 rebonds et 512 échantillons par pixel. Balanced échantillonne les trajets à raison de 32 échantillons par pixel. La teinte de l’ombre sur la sphère diffère même si les deux méthodes transmettent la lumière à travers la lame. Ce que change Burley # Comparez la lame centrale et le bord du cylindre de cire. L’approximation analytique donne une teinte rose à la lame. Dans l’image neuronale, le contre-jour éclaire davantage sa silhouette. Lire la carte d’erreur # Le bleu indique de faibles écarts et le jaune les plus grands. La carte calcule la moyenne des erreurs absolues par canal divisées par la valeur absolue de référence majorée de 0,05, puis multiplie par 2,5 et borne le résultat. Elle inclut le bruit d’échantillonnage. À scène identique, un PSNR plus élevé et une erreur quadratique moyenne relative plus faible indiquent une meilleure correspondance. Étudiez la zone à contre-jour séparément de l’image entière. Observer les faibles épaisseurs # Cette vue rapprochée utilise le modèle Balanced. Suivez la variation d’épaisseur de gauche à droite sur la lame centrale. Comparez les temps à résolution, budget d’échantillonnage, moteur d’inférence et taille de modèle identiques. ./build/vk-release/cybssrdf-bench --dump-images build/manual-renders --spp 4 --dump-width 640",
+      "headings": [
+        {
+          "id": "run",
+          "text": "Reproduire la comparaison",
+          "level": 2
+        },
+        {
+          "id": "reference",
+          "text": "Marche aléatoire et Balanced",
+          "level": 2
+        },
+        {
+          "id": "burley",
+          "text": "Ce que change Burley",
+          "level": 2
+        },
+        {
+          "id": "error",
+          "text": "Lire la carte d’erreur",
+          "level": 2
+        },
+        {
+          "id": "closeup",
+          "text": "Observer les faibles épaisseurs",
+          "level": 2
+        }
+      ],
+      "anchors": [
+        "L1"
+      ],
+      "searchSections": [
+        {
+          "anchor": "run",
+          "start": 28,
+          "end": 597
+        },
+        {
+          "anchor": "reference",
+          "start": 629,
+          "end": 1002
+        },
+        {
+          "anchor": "burley",
+          "start": 1026,
+          "end": 1215
+        },
+        {
+          "anchor": "error",
+          "start": 1241,
+          "end": 1702
+        },
+        {
+          "anchor": "closeup",
+          "start": 1737,
+          "end": 1968
+        }
+      ],
+      "languages": [
+        "bash"
+      ],
+      "code": "./build/vk-release/cybssrdf-bench --dump-images build/manual-renders --spp 4 --dump-width 640",
+      "assets": [
+        "assets/renders/gt_random_walk.png",
+        "assets/renders/cybssrdf_pt.png",
+        "assets/renders/burley_dipole.png",
+        "assets/renders/error_vs_gt.png",
+        "assets/renders/cybssrdf_backlit_ear.png"
+      ],
+      "links": [
+        "#/fr/build/gpu"
+      ],
+      "kind": "guide",
+      "revision": "a5a38bfe369f"
+    },
+    {
+      "id": "cpu",
+      "title": "Charger et interroger un modèle en C++",
+      "description": "Lire un modèle, évaluer une lame mince et passer à la référence analytique.",
+      "section": "Intégration",
+      "parent": "inputs",
+      "order": 4,
+      "sourceRevision": "1",
+      "locale": "fr",
+      "html": "<h2 id=\"example\">Évaluer une lame de 2 mm<a class=\"heading-anchor\" href=\"#/fr/cpu/example\" aria-label=\"Lien vers Évaluer une lame de 2 mm\">#</a></h2><p>Liez ce programme à <a href=\"#/fr/build/link\">cybssrdf::core</a>. Passez le chemin d’un <a href=\"#/fr/bake/first\">modèle de peau entraîné</a> comme seul argument. Le programme affiche les trois coefficients de transmission pour une vue perpendiculaire à une lame plane.</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>cpp</span><button type=\"button\" data-copy-code>Copier</button></div><pre><code class=\"language-cpp\"><span class=\"code-line\" id=\"L1\" data-line=\"1\"><span class=\"token macro property\"><span class=\"token directive-hash\">#</span><span class=\"token directive keyword\">include</span> <span class=\"token string\">&lt;cybssrdf/core/serializer.hpp></span></span></span><span class=\"code-line\" id=\"L2\" data-line=\"2\"><span class=\"token macro property\"><span class=\"token directive-hash\">#</span><span class=\"token directive keyword\">include</span> <span class=\"token string\">&lt;cybssrdf/core/session_cpu.hpp></span></span></span><span class=\"code-line\" id=\"L3\" data-line=\"3\"><span class=\"token macro property\"><span class=\"token directive-hash\">#</span><span class=\"token directive keyword\">include</span> <span class=\"token string\">&lt;cstdio></span></span></span><span class=\"code-line\" id=\"L4\" data-line=\"4\"> </span><span class=\"code-line\" id=\"L5\" data-line=\"5\"><span class=\"token keyword\">int</span> <span class=\"token function\">main</span><span class=\"token punctuation\">(</span><span class=\"token keyword\">int</span> argc<span class=\"token punctuation\">,</span> <span class=\"token keyword\">char</span><span class=\"token operator\">*</span><span class=\"token operator\">*</span> argv<span class=\"token punctuation\">)</span> <span class=\"token punctuation\">{</span></span><span class=\"code-line\" id=\"L6\" data-line=\"6\">    <span class=\"token keyword\">using</span> <span class=\"token keyword\">namespace</span> cybssrdf<span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L7\" data-line=\"7\">    <span class=\"token keyword\">if</span> <span class=\"token punctuation\">(</span>argc <span class=\"token operator\">!=</span> <span class=\"token number\">2</span><span class=\"token punctuation\">)</span> <span class=\"token keyword\">return</span> <span class=\"token number\">2</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L8\" data-line=\"8\">    <span class=\"token keyword\">auto</span> model <span class=\"token operator\">=</span> <span class=\"token function\">loadModelFromFile</span><span class=\"token punctuation\">(</span>argv<span class=\"token punctuation\">[</span><span class=\"token number\">1</span><span class=\"token punctuation\">]</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L9\" data-line=\"9\">    <span class=\"token keyword\">if</span> <span class=\"token punctuation\">(</span><span class=\"token operator\">!</span>model<span class=\"token punctuation\">.</span><span class=\"token function\">ok</span><span class=\"token punctuation\">(</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">)</span> <span class=\"token punctuation\">{</span></span><span class=\"code-line\" id=\"L10\" data-line=\"10\">        std<span class=\"token double-colon punctuation\">::</span><span class=\"token function\">fprintf</span><span class=\"token punctuation\">(</span><span class=\"token constant\">stderr</span><span class=\"token punctuation\">,</span> <span class=\"token string\">\"%s\\n\"</span><span class=\"token punctuation\">,</span> model<span class=\"token punctuation\">.</span><span class=\"token function\">status</span><span class=\"token punctuation\">(</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">.</span>message<span class=\"token punctuation\">.</span><span class=\"token function\">c_str</span><span class=\"token punctuation\">(</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L11\" data-line=\"11\">        <span class=\"token keyword\">return</span> <span class=\"token number\">1</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L12\" data-line=\"12\">    <span class=\"token punctuation\">}</span></span><span class=\"code-line\" id=\"L13\" data-line=\"13\">    <span class=\"token keyword\">auto</span> session <span class=\"token operator\">=</span> <span class=\"token class-name\">CpuBssrdfSession</span><span class=\"token double-colon punctuation\">::</span><span class=\"token function\">create</span><span class=\"token punctuation\">(</span><span class=\"token operator\">&amp;</span>model<span class=\"token punctuation\">.</span><span class=\"token function\">value</span><span class=\"token punctuation\">(</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L14\" data-line=\"14\">    <span class=\"token keyword\">if</span> <span class=\"token punctuation\">(</span><span class=\"token operator\">!</span>session<span class=\"token punctuation\">.</span><span class=\"token function\">ok</span><span class=\"token punctuation\">(</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">)</span> <span class=\"token keyword\">return</span> <span class=\"token number\">1</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L15\" data-line=\"15\">    LocalSurfaceQuery q<span class=\"token punctuation\">{</span><span class=\"token punctuation\">}</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L16\" data-line=\"16\">    q<span class=\"token punctuation\">.</span>optical <span class=\"token operator\">=</span> <span class=\"token function\">getMaterialPreset</span><span class=\"token punctuation\">(</span>MaterialPreset<span class=\"token double-colon punctuation\">::</span>HumanSkin<span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L17\" data-line=\"17\">    q<span class=\"token punctuation\">.</span>geom <span class=\"token operator\">=</span> <span class=\"token punctuation\">{</span><span class=\"token number\">0.0f</span><span class=\"token punctuation\">,</span> <span class=\"token number\">0.0f</span><span class=\"token punctuation\">,</span> <span class=\"token number\">0.002f</span><span class=\"token punctuation\">,</span> <span class=\"token number\">0.002f</span><span class=\"token punctuation\">}</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L18\" data-line=\"18\">    q<span class=\"token punctuation\">.</span>viewLocal <span class=\"token operator\">=</span> <span class=\"token punctuation\">{</span><span class=\"token number\">0.0f</span><span class=\"token punctuation\">,</span> <span class=\"token number\">0.0f</span><span class=\"token punctuation\">,</span> <span class=\"token number\">1.0f</span><span class=\"token punctuation\">}</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L19\" data-line=\"19\">    <span class=\"token keyword\">auto</span> result <span class=\"token operator\">=</span> session<span class=\"token punctuation\">.</span><span class=\"token function\">value</span><span class=\"token punctuation\">(</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">.</span><span class=\"token function\">evalRealTime</span><span class=\"token punctuation\">(</span>q<span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L20\" data-line=\"20\">    <span class=\"token keyword\">if</span> <span class=\"token punctuation\">(</span><span class=\"token operator\">!</span>result<span class=\"token punctuation\">.</span><span class=\"token function\">ok</span><span class=\"token punctuation\">(</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">)</span> <span class=\"token keyword\">return</span> <span class=\"token number\">1</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L21\" data-line=\"21\">    <span class=\"token keyword\">auto</span> t <span class=\"token operator\">=</span> result<span class=\"token punctuation\">.</span><span class=\"token function\">value</span><span class=\"token punctuation\">(</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">.</span>backlitTransmittance<span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L22\" data-line=\"22\">    std<span class=\"token double-colon punctuation\">::</span><span class=\"token function\">printf</span><span class=\"token punctuation\">(</span><span class=\"token string\">\"T_rgb = %.4f %.4f %.4f\\n\"</span><span class=\"token punctuation\">,</span> t<span class=\"token punctuation\">.</span>x<span class=\"token punctuation\">,</span> t<span class=\"token punctuation\">.</span>y<span class=\"token punctuation\">,</span> t<span class=\"token punctuation\">.</span>z<span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L23\" data-line=\"23\">    <span class=\"token keyword\">return</span> <span class=\"token number\">0</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L24\" data-line=\"24\"><span class=\"token punctuation\">}</span></span></code></pre></div><p>La session conserve un pointeur vers le modèle. Gardez celui-ci en vie à une adresse fixe jusqu’à la destruction de la session. Pour plusieurs requêtes, allouez un résultat par entrée et appelez <code>evalRealTimeBatch</code> ou <code>evalDecodedBatch</code>. Vérifiez chaque <code>Status</code> avant de lire les résultats. Utilisez une session distincte par évaluation simultanée pour isoler les espaces de travail.</p>\n<h2 id=\"baseline\">Utiliser Burley sans modèle<a class=\"heading-anchor\" href=\"#/fr/cpu/baseline\" aria-label=\"Lien vers Utiliser Burley sans modèle\">#</a></h2><div class=\"code-block\"><div class=\"code-toolbar\"><span>cpp</span><button type=\"button\" data-copy-code>Copier</button></div><pre><code class=\"language-cpp\"><span class=\"code-line\" id=\"code-2-L1\" data-line=\"1\">cybssrdf<span class=\"token double-colon punctuation\">::</span>CpuBssrdfSessionCreateInfo info<span class=\"token punctuation\">{</span><span class=\"token punctuation\">}</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"code-2-L2\" data-line=\"2\">info<span class=\"token punctuation\">.</span>backend <span class=\"token operator\">=</span> cybssrdf<span class=\"token double-colon punctuation\">::</span>Backend<span class=\"token double-colon punctuation\">::</span>AnalyticalBurley<span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"code-2-L3\" data-line=\"3\"><span class=\"token keyword\">auto</span> baseline <span class=\"token operator\">=</span> cybssrdf<span class=\"token double-colon punctuation\">::</span><span class=\"token class-name\">CpuBssrdfSession</span><span class=\"token double-colon punctuation\">::</span><span class=\"token function\">create</span><span class=\"token punctuation\">(</span><span class=\"token keyword\">nullptr</span><span class=\"token punctuation\">,</span> info<span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span></code></pre></div><p>Évaluez les mêmes requêtes et <a href=\"#/fr/compare/burley\">comparez les deux méthodes</a>. Seule une session CPU neuronale accepte <code>evalRawOutputsBatch</code>. Allouez pour cet appel 16 flottants d’entrée et 16 de sortie par échantillon et respectez la limite <code>maxBatchSize</code>.</p>\n<h2 id=\"format\">Conserver le modèle<a class=\"heading-anchor\" href=\"#/fr/cpu/format\" aria-label=\"Lien vers Conserver le modèle\">#</a></h2><p>Utilisez <code>serializeModel</code> et <code>deserializeModel</code> pour les données en mémoire. Le format 1 contient un en-tête de 64 octets, 96 octets de métadonnées et un réseau CyNNL. Deux CRC32 couvrent respectivement les 44 premiers octets de l’en-tête et la charge utile. Vérifiez le fichier avec <code>loadModelFromFile</code> avant de remplacer un modèle en service. Conservez la session précédente si le chargement échoue.</p>\n",
+      "text": "Évaluer une lame de 2 mm # Liez ce programme à cybssrdf::core . Passez le chemin d’un modèle de peau entraîné comme seul argument. Le programme affiche les trois coefficients de transmission pour une vue perpendiculaire à une lame plane. cpp Copier # include <cybssrdf/core/serializer.hpp> # include <cybssrdf/core/session_cpu.hpp> # include <cstdio> int main ( int argc , char * * argv ) { using namespace cybssrdf ; if ( argc != 2 ) return 2 ; auto model = loadModelFromFile ( argv [ 1 ] ) ; if ( ! model . ok ( ) ) { std :: fprintf ( stderr , \"%s\\n\" , model . status ( ) . message . c_str ( ) ) ; return 1 ; } auto session = CpuBssrdfSession :: create ( & model . value ( ) ) ; if ( ! session . ok ( ) ) return 1 ; LocalSurfaceQuery q { } ; q . optical = getMaterialPreset ( MaterialPreset :: HumanSkin ) ; q . geom = { 0.0f , 0.0f , 0.002f , 0.002f } ; q . viewLocal = { 0.0f , 0.0f , 1.0f } ; auto result = session . value ( ) . evalRealTime ( q ) ; if ( ! result . ok ( ) ) return 1 ; auto t = result . value ( ) . backlitTransmittance ; std :: printf ( \"T_rgb = %.4f %.4f %.4f\\n\" , t . x , t . y , t . z ) ; return 0 ; } La session conserve un pointeur vers le modèle. Gardez celui-ci en vie à une adresse fixe jusqu’à la destruction de la session. Pour plusieurs requêtes, allouez un résultat par entrée et appelez evalRealTimeBatch ou evalDecodedBatch . Vérifiez chaque Status avant de lire les résultats. Utilisez une session distincte par évaluation simultanée pour isoler les espaces de travail. Utiliser Burley sans modèle # cpp Copier cybssrdf :: CpuBssrdfSessionCreateInfo info { } ; info . backend = cybssrdf :: Backend :: AnalyticalBurley ; auto baseline = cybssrdf :: CpuBssrdfSession :: create ( nullptr , info ) ; Évaluez les mêmes requêtes et comparez les deux méthodes . Seule une session CPU neuronale accepte evalRawOutputsBatch . Allouez pour cet appel 16 flottants d’entrée et 16 de sortie par échantillon et respectez la limite maxBatchSize . Conserver le modèle # Utilisez serializeModel et deserializeModel pour les données en mémoire. Le format 1 contient un en-tête de 64 octets, 96 octets de métadonnées et un réseau CyNNL. Deux CRC32 couvrent respectivement les 44 premiers octets de l’en-tête et la charge utile. Vérifiez le fichier avec loadModelFromFile avant de remplacer un modèle en service. Conservez la session précédente si le chargement échoue. #include <cybssrdf/core/serializer.hpp> #include <cybssrdf/core/session_cpu.hpp> #include <cstdio> int main(int argc, char** argv) { using namespace cybssrdf; if (argc != 2) return 2; auto model = loadModelFromFile(argv[1]); if (!model.ok()) { std::fprintf(stderr, \"%s\\n\", model.status().message.c_str()); return 1; } auto session = CpuBssrdfSession::create(&model.value()); if (!session.ok()) return 1; LocalSurfaceQuery q{}; q.optical = getMaterialPreset(MaterialPreset::HumanSkin); q.geom = {0.0f, 0.0f, 0.002f, 0.002f}; q.viewLocal = {0.0f, 0.0f, 1.0f}; auto result = session.value().evalRealTime(q); if (!result.ok()) return 1; auto t = result.value().backlitTransmittance; std::printf(\"T_rgb = %.4f %.4f %.4f\\n\", t.x, t.y, t.z); return 0; } cybssrdf::CpuBssrdfSessionCreateInfo info{}; info.backend = cybssrdf::Backend::AnalyticalBurley; auto baseline = cybssrdf::CpuBssrdfSession::create(nullptr, info);",
+      "headings": [
+        {
+          "id": "example",
+          "text": "Évaluer une lame de 2 mm",
+          "level": 2
+        },
+        {
+          "id": "baseline",
+          "text": "Utiliser Burley sans modèle",
+          "level": 2
+        },
+        {
+          "id": "format",
+          "text": "Conserver le modèle",
+          "level": 2
+        }
+      ],
+      "anchors": [
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5",
+        "L6",
+        "L7",
+        "L8",
+        "L9",
+        "L10",
+        "L11",
+        "L12",
+        "L13",
+        "L14",
+        "L15",
+        "L16",
+        "L17",
+        "L18",
+        "L19",
+        "L20",
+        "L21",
+        "L22",
+        "L23",
+        "L24",
+        "code-2-L1",
+        "code-2-L2",
+        "code-2-L3"
+      ],
+      "searchSections": [
+        {
+          "anchor": "example",
+          "start": 27,
+          "end": 1507
+        },
+        {
+          "anchor": "baseline",
+          "start": 1538,
+          "end": 1969
+        },
+        {
+          "anchor": "format",
+          "start": 1992,
+          "end": 2387
+        }
+      ],
+      "languages": [
+        "cpp"
+      ],
+      "code": "#include <cybssrdf/core/serializer.hpp>\n#include <cybssrdf/core/session_cpu.hpp>\n#include <cstdio>\n\nint main(int argc, char** argv) {\n    using namespace cybssrdf;\n    if (argc != 2) return 2;\n    auto model = loadModelFromFile(argv[1]);\n    if (!model.ok()) {\n        std::fprintf(stderr, \"%s\\n\", model.status().message.c_str());\n        return 1;\n    }\n    auto session = CpuBssrdfSession::create(&model.value());\n    if (!session.ok()) return 1;\n    LocalSurfaceQuery q{};\n    q.optical = getMaterialPreset(MaterialPreset::HumanSkin);\n    q.geom = {0.0f, 0.0f, 0.002f, 0.002f};\n    q.viewLocal = {0.0f, 0.0f, 1.0f};\n    auto result = session.value().evalRealTime(q);\n    if (!result.ok()) return 1;\n    auto t = result.value().backlitTransmittance;\n    std::printf(\"T_rgb = %.4f %.4f %.4f\\n\", t.x, t.y, t.z);\n    return 0;\n}\ncybssrdf::CpuBssrdfSessionCreateInfo info{};\ninfo.backend = cybssrdf::Backend::AnalyticalBurley;\nauto baseline = cybssrdf::CpuBssrdfSession::create(nullptr, info);",
+      "assets": [],
+      "links": [
+        "#/fr/build/link",
+        "#/fr/bake/first",
+        "#/fr/compare/burley"
+      ],
+      "kind": "guide",
+      "revision": "2f583aa1da55"
+    },
+    {
+      "id": "help",
+      "title": "Dépanner la compilation ou le rendu",
+      "description": "Identifier une dépendance absente, un repli sur le CPU ou un problème de chargement.",
+      "section": "Analyse",
+      "parent": "compare",
+      "order": 7,
+      "sourceRevision": "1",
+      "locale": "fr",
+      "html": "<h2 id=\"configure\">CMake ne trouve pas CyNNL<a class=\"heading-anchor\" href=\"#/fr/help/configure\" aria-label=\"Lien vers CMake ne trouve pas CyNNL\">#</a></h2><p>Vérifiez que <code>CYNNL_DIR</code> contient le <code>CMakeLists.txt</code> principal de CyNNL et pointe sur <a href=\"#/fr/build/source\">la révision attendue</a>. Après un changement de compilateur, configurez dans un dossier neuf. Si seul <code>slangc</code> manque, renseignez <code>CYNNL_SLANGC_PATH</code> ou commencez par <code>cpu-release</code>.</p>\n<h2 id=\"backend\">L’entraînement s’exécute sur le CPU<a class=\"heading-anchor\" href=\"#/fr/help/backend\" aria-label=\"Lien vers L’entraînement s’exécute sur le CPU\">#</a></h2><p>Le mode automatique peut réessayer sur le CPU après une erreur GPU. Lancez l’exécutable de <code>vk-release</code> avec <code>--backend gpu</code> pour voir cette erreur. Vérifiez le filtre de nom et le pilote, puis lisez le nom du périphérique affiché à la fin. Si un programme SPIR-V manque, vérifiez les <a href=\"#/fr/vulkan/external\">fichiers externes</a> ou recompilez en intégrant les shaders.</p>\n<h2 id=\"file\">Le chargement du fichier échoue<a class=\"heading-anchor\" href=\"#/fr/help/file\" aria-label=\"Lien vers Le chargement du fichier échoue\">#</a></h2><p>Lisez <code>status().message</code>. Un écart de CRC indique que les octets diffèrent de ceux du fichier d’origine. Recopiez le fichier ou relancez l’entraînement. Un format non pris en charge demande un lecteur compatible. Conservez l’original jusqu’au chargement réussi du nouveau fichier.</p>\n<h2 id=\"lighting\">La surface est trop claire ou trop sombre<a class=\"heading-anchor\" href=\"#/fr/help/lighting\" aria-label=\"Lien vers La surface est trop claire ou trop sombre\">#</a></h2><p>Commencez par la lame plane vue de face de <a href=\"#/fr/cpu/example\">l’exemple C++</a>. Vérifiez l’épaisseur par rapport au libre parcours moyen du matériau, puis l’orientation du repère et les signes des courbures. Évitez de multiplier deux fois par la réflectance en combinant les lobes. Pour les trajets, vérifiez la <a href=\"#/fr/inputs/sampling\">densité d’échantillonnage et la probabilité de branche</a>.</p>\n",
+      "text": "CMake ne trouve pas CyNNL # Vérifiez que CYNNL_DIR contient le CMakeLists.txt principal de CyNNL et pointe sur la révision attendue . Après un changement de compilateur, configurez dans un dossier neuf. Si seul slangc manque, renseignez CYNNL_SLANGC_PATH ou commencez par cpu-release . L’entraînement s’exécute sur le CPU # Le mode automatique peut réessayer sur le CPU après une erreur GPU. Lancez l’exécutable de vk-release avec --backend gpu pour voir cette erreur. Vérifiez le filtre de nom et le pilote, puis lisez le nom du périphérique affiché à la fin. Si un programme SPIR-V manque, vérifiez les fichiers externes ou recompilez en intégrant les shaders. Le chargement du fichier échoue # Lisez status().message . Un écart de CRC indique que les octets diffèrent de ceux du fichier d’origine. Recopiez le fichier ou relancez l’entraînement. Un format non pris en charge demande un lecteur compatible. Conservez l’original jusqu’au chargement réussi du nouveau fichier. La surface est trop claire ou trop sombre # Commencez par la lame plane vue de face de l’exemple C++ . Vérifiez l’épaisseur par rapport au libre parcours moyen du matériau, puis l’orientation du repère et les signes des courbures. Évitez de multiplier deux fois par la réflectance en combinant les lobes. Pour les trajets, vérifiez la densité d’échantillonnage et la probabilité de branche .",
+      "headings": [
+        {
+          "id": "configure",
+          "text": "CMake ne trouve pas CyNNL",
+          "level": 2
+        },
+        {
+          "id": "backend",
+          "text": "L’entraînement s’exécute sur le CPU",
+          "level": 2
+        },
+        {
+          "id": "file",
+          "text": "Le chargement du fichier échoue",
+          "level": 2
+        },
+        {
+          "id": "lighting",
+          "text": "La surface est trop claire ou trop sombre",
+          "level": 2
+        }
+      ],
+      "anchors": [],
+      "searchSections": [
+        {
+          "anchor": "configure",
+          "start": 28,
+          "end": 285
+        },
+        {
+          "anchor": "backend",
+          "start": 324,
+          "end": 662
+        },
+        {
+          "anchor": "file",
+          "start": 697,
+          "end": 976
+        },
+        {
+          "anchor": "lighting",
+          "start": 1021,
+          "end": 1368
+        }
+      ],
+      "languages": [],
+      "code": "",
+      "assets": [],
+      "links": [
+        "#/fr/build/source",
+        "#/fr/vulkan/external",
+        "#/fr/cpu/example",
+        "#/fr/inputs/sampling"
+      ],
+      "kind": "guide",
+      "revision": "9f4697c78bf1"
+    },
+    {
+      "id": "inputs",
+      "title": "Relier une surface au moteur de rendu",
+      "description": "Fixer les unités physiques et choisir entre filtrage et échantillonnage de trajets.",
+      "section": "Intégration",
+      "order": 3,
+      "sourceRevision": "1",
+      "locale": "fr",
+      "html": "<h2 id=\"query\">Décrire le point de sortie<a class=\"heading-anchor\" href=\"#/fr/inputs/query\" aria-label=\"Lien vers Décrire le point de sortie\">#</a></h2><p>Incluez <code>&lt;cybssrdf/core/features.hpp&gt;</code>. Construisez une <code>LocalSurfaceQuery</code> au point où la lumière sort de l’objet. Fournissez à <code>makeSurfaceQuery</code> un repère orthonormé aligné sur les directions de courbure principale ou renseignez directement les champs locaux.</p>\n<table>\n<thead>\n<tr>\n<th>Champ</th>\n<th>Convention</th>\n</tr>\n</thead>\n<tbody><tr>\n<td><code>optical</code></td>\n<td>Albédo diffus RVB, anisotropie, libre parcours moyen RVB et indice de réfraction. Les préréglages utilisent le mètre.</td>\n</tr>\n<tr>\n<td><code>geom.kappa1</code>, <code>geom.kappa2</code></td>\n<td>Courbures principales signées le long de la tangente et de la bitangente, en inverse d’une longueur. Une sphère utilise +1/r.</td>\n</tr>\n<tr>\n<td><code>geom.thickness</code></td>\n<td>Distance à la face opposée selon la normale dirigée vers l’intérieur</td>\n</tr>\n<tr>\n<td><code>geom.thicknessAvg</code></td>\n<td>Distance moyenne dans un cône étroit autour de cette direction</td>\n</tr>\n<tr>\n<td><code>viewLocal</code></td>\n<td>Direction sortante unitaire dans l’ordre tangente, bitangente, normale</td>\n</tr>\n</tbody></table>\n<p>Pour une lame de 2 mm, utilisez <code>0.002</code> avec le préréglage de peau. Si votre moteur fonctionne en centimètres, convertissez longueurs et courbures. Appelez <code>packFeatures(q)</code> pour obtenir les 16 flottants de <a href=\"#/fr/vulkan/session\">l’inférence GPU</a>. La longueur de référence est le plus grand libre parcours moyen des trois canaux.</p>\n<h2 id=\"filter\">Filtrer l’éclairage en temps réel<a class=\"heading-anchor\" href=\"#/fr/inputs/filter\" aria-label=\"Lien vers Filtrer l’éclairage en temps réel\">#</a></h2><p><code>evalRealTime</code> renvoie deux couples de rayons et des décalages en unités du monde. Filtrez l’éclairage incident selon ces empreintes, multipliez chaque résultat par <code>lobe0WeightRgb</code> ou <code>lobe1WeightRgb</code>, puis additionnez les contributions. La somme des poids vaut déjà <code>frontReflectance</code>. Utilisez <code>backlitTransmittance</code> pour la lumière arrière. Le moteur gère la visibilité, l’éclairage et la conversion des rayons en pixels.</p>\n<h2 id=\"sampling\">Échantillonner un trajet<a class=\"heading-anchor\" href=\"#/fr/inputs/sampling\" aria-label=\"Lien vers Échantillonner un trajet\">#</a></h2><p>Transmettez à <code>samplePathTrace</code> quatre variables uniformes indépendantes dans [0, 1). Décalez le point selon la tangente et la bitangente de <code>tangentOffsetWorld</code>, puis sondez la géométrie. Utilisez <code>sampleBacklit</code> pour choisir la branche et tenez compte de <code>backlitSelectProb</code> dans votre estimateur.</p>\n<p><code>pdfWorld</code> exprime une densité par unité <strong>d’aire du plan tangent</strong>. Convertissez-la dans la mesure des autres stratégies avant de les combiner. <code>frontTransmittance</code> inclut déjà la division par la densité spatiale. Une seconde division biaise le résultat. Consultez <a href=\"#/fr/cpu/example\">l’exemple CPU</a> ou <a href=\"#/fr/vulkan/inline\">l’intégration Slang</a>.</p>\n",
+      "text": "Décrire le point de sortie # Incluez <cybssrdf/core/features.hpp> . Construisez une LocalSurfaceQuery au point où la lumière sort de l’objet. Fournissez à makeSurfaceQuery un repère orthonormé aligné sur les directions de courbure principale ou renseignez directement les champs locaux. Champ Convention optical Albédo diffus RVB, anisotropie, libre parcours moyen RVB et indice de réfraction. Les préréglages utilisent le mètre. geom.kappa1 , geom.kappa2 Courbures principales signées le long de la tangente et de la bitangente, en inverse d’une longueur. Une sphère utilise +1/r. geom.thickness Distance à la face opposée selon la normale dirigée vers l’intérieur geom.thicknessAvg Distance moyenne dans un cône étroit autour de cette direction viewLocal Direction sortante unitaire dans l’ordre tangente, bitangente, normale Pour une lame de 2 mm, utilisez 0.002 avec le préréglage de peau. Si votre moteur fonctionne en centimètres, convertissez longueurs et courbures. Appelez packFeatures(q) pour obtenir les 16 flottants de l’inférence GPU . La longueur de référence est le plus grand libre parcours moyen des trois canaux. Filtrer l’éclairage en temps réel # evalRealTime renvoie deux couples de rayons et des décalages en unités du monde. Filtrez l’éclairage incident selon ces empreintes, multipliez chaque résultat par lobe0WeightRgb ou lobe1WeightRgb , puis additionnez les contributions. La somme des poids vaut déjà frontReflectance . Utilisez backlitTransmittance pour la lumière arrière. Le moteur gère la visibilité, l’éclairage et la conversion des rayons en pixels. Échantillonner un trajet # Transmettez à samplePathTrace quatre variables uniformes indépendantes dans [0, 1). Décalez le point selon la tangente et la bitangente de tangentOffsetWorld , puis sondez la géométrie. Utilisez sampleBacklit pour choisir la branche et tenez compte de backlitSelectProb dans votre estimateur. pdfWorld exprime une densité par unité d’aire du plan tangent . Convertissez-la dans la mesure des autres stratégies avant de les combiner. frontTransmittance inclut déjà la division par la densité spatiale. Une seconde division biaise le résultat. Consultez l’exemple CPU ou l’intégration Slang .",
+      "headings": [
+        {
+          "id": "query",
+          "text": "Décrire le point de sortie",
+          "level": 2
+        },
+        {
+          "id": "filter",
+          "text": "Filtrer l’éclairage en temps réel",
+          "level": 2
+        },
+        {
+          "id": "sampling",
+          "text": "Échantillonner un trajet",
+          "level": 2
+        }
+      ],
+      "anchors": [],
+      "searchSections": [
+        {
+          "anchor": "query",
+          "start": 29,
+          "end": 1130
+        },
+        {
+          "anchor": "filter",
+          "start": 1167,
+          "end": 1584
+        },
+        {
+          "anchor": "sampling",
+          "start": 1612,
+          "end": 2202
+        }
+      ],
+      "languages": [],
+      "code": "",
+      "assets": [],
+      "links": [
+        "#/fr/vulkan/session",
+        "#/fr/cpu/example",
+        "#/fr/vulkan/inline"
+      ],
+      "kind": "guide",
+      "revision": "f37d913dc155"
+    },
+    {
+      "id": "overview",
+      "title": "Comment la lumière traverse une surface",
+      "description": "Choisir une méthode de diffusion pour la peau, la cire, le marbre, le jade ou une feuille.",
+      "section": "Démarrage",
+      "order": 0,
+      "sourceRevision": "1",
+      "locale": "fr",
+      "html": "<h2 id=\"scene\">Observer la scène<a class=\"heading-anchor\" href=\"#/fr/overview/scene\" aria-label=\"Lien vers Observer la scène\">#</a></h2><p>Dans un matériau translucide, la lumière peut ressortir à distance de son point d’entrée. La fonction de distribution de la réflectance bidirectionnelle à la surface (BSSRDF) décrit ce transport. Observez la lumière qui traverse la forme mince au centre, puis la face ombragée de la sphère pleine.</p>\n<figure data-cydoc-module=\"image\" data-cydoc-id=\"scene\" data-config=\"{&quot;id&quot;:&quot;scene&quot;,&quot;src&quot;:&quot;assets/renders/cybssrdf_pt.png&quot;,&quot;alt&quot;:&quot;De gauche à droite, une sphère de peau, une lame d’épaisseur variable et un cylindre de cire éclairés à contre-jour&quot;,&quot;controls&quot;:&quot;minimal&quot;}\"><img src=\"assets/renders/cybssrdf_pt.png\" alt=\"De gauche à droite, une sphère de peau, une lame d’épaisseur variable et un cylindre de cire éclairés à contre-jour\" loading=\"lazy\" decoding=\"async\"></figure><p>CyBSSRDF entraîne un petit réseau de neurones à partir de marches aléatoires dans le volume. Au rendu, le réseau reçoit les propriétés optiques, l’épaisseur, la courbure et la direction de vue. Votre moteur fournit la géométrie et l’éclairage. <a href=\"#/fr/compare/reference\">Comparez cette vue</a> avec une marche aléatoire.</p>\n<h2 id=\"workflow\">Choisir un parcours<a class=\"heading-anchor\" href=\"#/fr/overview/workflow\" aria-label=\"Lien vers Choisir un parcours\">#</a></h2><table>\n<thead>\n<tr>\n<th>Objectif</th>\n<th>Point de départ</th>\n<th>Résultat</th>\n</tr>\n</thead>\n<tbody><tr>\n<td>Essayer un modèle sans GPU</td>\n<td><a href=\"#/fr/build/cpu\">Compiler les outils CPU</a> et <a href=\"#/fr/bake/first\">entraîner un modèle de peau</a></td>\n<td>Un fichier <code>.cybssrdf</code> portable</td>\n</tr>\n<tr>\n<td>Filtrer la lumière en rastérisation</td>\n<td><a href=\"#/fr/cpu/example\">Évaluer une requête</a></td>\n<td>Poids RVB, rayons, décalages et transmission à contre-jour</td>\n</tr>\n<tr>\n<td>Échantillonner un trajet dans une surface</td>\n<td><a href=\"#/fr/inputs/sampling\">Utiliser l’échantillonneur</a></td>\n<td>Décalage tangent, densité de probabilité et choix de branche</td>\n</tr>\n<tr>\n<td>Intégrer Vulkan</td>\n<td><a href=\"#/fr/vulkan/session\">Enregistrer des commandes</a></td>\n<td>Inférence par lot ou dans le shader</td>\n</tr>\n</tbody></table>\n<p>Pour obtenir une référence sans entraînement, créez une <a href=\"#/fr/cpu/baseline\">session Burley</a>. Pour un problème de luminosité ou de shader, consultez le <a href=\"#/fr/help\">guide de dépannage</a>.</p>\n",
+      "text": "Observer la scène # Dans un matériau translucide, la lumière peut ressortir à distance de son point d’entrée. La fonction de distribution de la réflectance bidirectionnelle à la surface (BSSRDF) décrit ce transport. Observez la lumière qui traverse la forme mince au centre, puis la face ombragée de la sphère pleine. CyBSSRDF entraîne un petit réseau de neurones à partir de marches aléatoires dans le volume. Au rendu, le réseau reçoit les propriétés optiques, l’épaisseur, la courbure et la direction de vue. Votre moteur fournit la géométrie et l’éclairage. Comparez cette vue avec une marche aléatoire. Choisir un parcours # Objectif Point de départ Résultat Essayer un modèle sans GPU Compiler les outils CPU et entraîner un modèle de peau Un fichier .cybssrdf portable Filtrer la lumière en rastérisation Évaluer une requête Poids RVB, rayons, décalages et transmission à contre-jour Échantillonner un trajet dans une surface Utiliser l’échantillonneur Décalage tangent, densité de probabilité et choix de branche Intégrer Vulkan Enregistrer des commandes Inférence par lot ou dans le shader Pour obtenir une référence sans entraînement, créez une session Burley . Pour un problème de luminosité ou de shader, consultez le guide de dépannage .",
+      "headings": [
+        {
+          "id": "scene",
+          "text": "Observer la scène",
+          "level": 2
+        },
+        {
+          "id": "workflow",
+          "text": "Choisir un parcours",
+          "level": 2
+        }
+      ],
+      "anchors": [],
+      "searchSections": [
+        {
+          "anchor": "scene",
+          "start": 20,
+          "end": 607
+        },
+        {
+          "anchor": "workflow",
+          "start": 630,
+          "end": 1250
+        }
+      ],
+      "languages": [],
+      "code": "",
+      "assets": [
+        "assets/renders/cybssrdf_pt.png"
+      ],
+      "links": [
+        "#/fr/compare/reference",
+        "#/fr/build/cpu",
+        "#/fr/bake/first",
+        "#/fr/cpu/example",
+        "#/fr/inputs/sampling",
+        "#/fr/vulkan/session",
+        "#/fr/cpu/baseline",
+        "#/fr/help"
+      ],
+      "kind": "guide",
+      "revision": "861bbc1051bf"
+    },
+    {
+      "id": "vulkan",
+      "title": "Intégrer Vulkan et Slang",
+      "description": "Transférer les poids, sélectionner le mode d’inférence et fournir les shaders externes.",
+      "section": "Intégration",
+      "parent": "inputs",
+      "order": 5,
+      "sourceRevision": "1",
+      "locale": "fr",
+      "html": "<h2 id=\"session\">Préparer une session<a class=\"heading-anchor\" href=\"#/fr/vulkan/session\" aria-label=\"Lien vers Préparer une session\">#</a></h2><p>Incluez <code>&lt;cybssrdf/vk/session_vk.hpp&gt;</code> et liez <code>cybssrdf::vk</code>. L’application hôte gère le périphérique Vulkan, la file de commandes et la synchronisation.</p>\n<ol>\n<li>Transmettez un <code>VkContext</code> ou <code>ExternalVkContext</code> de CyNNL, le modèle et une structure <code>VkBssrdfSessionCreateInfo</code> à <code>cybssrdf::vk::VkBssrdfSession::create</code>. Vérifiez le résultat. Gardez le périphérique en vie jusqu’à la libération de toutes les ressources associées.</li>\n<li>Réservez <code>uploadStagingBytes()</code> octets dans un <code>StagingRange</code> appartenant à l’application et appelez <code>recordUploadWeights</code>. Soumettez les commandes et conservez la mémoire de transfert intacte jusqu’à la fin de la copie. Les outils peuvent appeler <code>uploadWeightsSync</code> avec une file et un pool de commandes.</li>\n<li>Préparez <a href=\"#/fr/inputs/query\">16 flottants par requête</a>. Fournissez les plages de tampons et le nombre d’échantillons à <code>recordInferBatch</code>. Allouez 16 flottants de sortie par échantillon. Synchronisez l’accès avant de lire les résultats. Consultez <code>activeInferBackend()</code>, qui dépend du périphérique et de la forme du réseau.</li>\n</ol>\n<p>L’inférence par lot prend en charge FP16, DP4a, les matrices et les vecteurs coopératifs. <code>recordEvalInline</code> accepte les adresses de tampons sur le périphérique (BDA) ou les liaisons de tampons. Laissez <code>outputDecoded</code> à faux pour conserver toutes les sorties brutes avant décodage. Le format décodé compact omet la fraction verte du lobe large.</p>\n<h2 id=\"inline\">Évaluer dans un shader<a class=\"heading-anchor\" href=\"#/fr/vulkan/inline\" aria-label=\"Lien vers Évaluer dans un shader\">#</a></h2><p>Ajoutez les dossiers des deux modules publics Slang aux chemins d’importation. Pour BDA, vérifiez <code>bdaInlineActive()</code> et <code>inlineAddresses()</code>, puis liez le descripteur de <code>inlineDescBuffer()</code>. Renseignez la géométrie et la vue dans <code>q</code> avant cet appel.</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>hlsl</span><button type=\"button\" data-copy-code>Copier</button></div><pre><code class=\"language-hlsl\"><span class=\"code-line\" id=\"L1\" data-line=\"1\">import cynnl<span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L2\" data-line=\"2\">import cybssrdf<span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L3\" data-line=\"3\"> </span><span class=\"code-line\" id=\"L4\" data-line=\"4\">CyBssrdfRealTimeResult <span class=\"token function\">shadeSkin</span><span class=\"token punctuation\">(</span></span><span class=\"code-line\" id=\"L5\" data-line=\"5\">    CynnlInlineEvalDesc desc<span class=\"token punctuation\">,</span> CynnlInlineAddresses net<span class=\"token punctuation\">,</span></span><span class=\"code-line\" id=\"L6\" data-line=\"6\">    CyBssrdfSurfaceQuery q<span class=\"token punctuation\">)</span></span><span class=\"code-line\" id=\"L7\" data-line=\"7\"><span class=\"token punctuation\">{</span></span><span class=\"code-line\" id=\"L8\" data-line=\"8\">    q<span class=\"token punctuation\">.</span>optical <span class=\"token operator\">=</span> <span class=\"token function\">cybssrdfGetMaterialPreset</span><span class=\"token punctuation\">(</span>CYBSSRDF_MAT_SKIN<span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L9\" data-line=\"9\">    CyBssrdfDecodedParams dec <span class=\"token operator\">=</span> <span class=\"token function\">cybssrdfEvalInline</span><span class=\"token punctuation\">(</span></span><span class=\"code-line\" id=\"L10\" data-line=\"10\">        desc<span class=\"token punctuation\">,</span> <span class=\"token number\">0u</span><span class=\"token punctuation\">,</span> net<span class=\"token punctuation\">,</span> q<span class=\"token punctuation\">,</span> <span class=\"token function\">cybssrdfDefaultDecodeConstants</span><span class=\"token punctuation\">(</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L11\" data-line=\"11\">    <span class=\"token keyword\">return</span> <span class=\"token function\">cybssrdfEvalRealTime</span><span class=\"token punctuation\">(</span>dec<span class=\"token punctuation\">,</span> <span class=\"token function\">cybssrdfReferenceMfp</span><span class=\"token punctuation\">(</span>q<span class=\"token punctuation\">.</span>optical<span class=\"token punctuation\">)</span><span class=\"token punctuation\">)</span><span class=\"token punctuation\">;</span></span><span class=\"code-line\" id=\"L12\" data-line=\"12\"><span class=\"token punctuation\">}</span></span></code></pre></div><p>Pour le tracé de chemins, appelez <code>cybssrdfSamplePathTrace(dec, cybssrdfReferenceMfp(q.optical), u0, u1, u2, u3)</code>. Pour la variante par liaisons, utilisez <code>inlineBindings()</code> et <code>CynnlInlineBuffers</code>. Le module séparé <code>cybssrdf_coopvec</code> exige un périphérique compatible. Vérifiez <code>coopVecInlineActive()</code> avant de le choisir.</p>\n<h2 id=\"external\">Charger le SPIR-V externe<a class=\"heading-anchor\" href=\"#/fr/vulkan/external\" aria-label=\"Lien vers Charger le SPIR-V externe\">#</a></h2><div class=\"code-block\"><div class=\"code-toolbar\"><span>sh</span><button type=\"button\" data-copy-code>Copier</button></div><pre><code class=\"language-bash\"><span class=\"code-line\" id=\"code-2-L1\" data-line=\"1\">cmake <span class=\"token parameter variable\">--preset</span> vk-noembed</span><span class=\"code-line\" id=\"code-2-L2\" data-line=\"2\">cmake <span class=\"token parameter variable\">--build</span> <span class=\"token parameter variable\">--preset</span> vk-noembed <span class=\"token parameter variable\">--parallel</span></span><span class=\"code-line\" id=\"code-2-L3\" data-line=\"3\">ctest --test-dir build/vk-noembed --output-on-failure</span></code></pre></div><p>Distribuez les fichiers de <code>build/vk-noembed/src/vk/spirv/</code>. Appelez <code>SpirvLibrary::loadDirectory</code>, vérifiez le résultat puis affectez l’adresse de la bibliothèque à <code>VkBssrdfSessionCreateInfo::shaderSource</code> avant la création de la session. Gardez-la en vie pour les programmes créés à la demande. Pour l’entraînement GPU, renseignez <code>BakeConfig::spirvDirectory</code>.</p>\n",
+      "text": "Préparer une session # Incluez <cybssrdf/vk/session_vk.hpp> et liez cybssrdf::vk . L’application hôte gère le périphérique Vulkan, la file de commandes et la synchronisation. Transmettez un VkContext ou ExternalVkContext de CyNNL, le modèle et une structure VkBssrdfSessionCreateInfo à cybssrdf::vk::VkBssrdfSession::create . Vérifiez le résultat. Gardez le périphérique en vie jusqu’à la libération de toutes les ressources associées. Réservez uploadStagingBytes() octets dans un StagingRange appartenant à l’application et appelez recordUploadWeights . Soumettez les commandes et conservez la mémoire de transfert intacte jusqu’à la fin de la copie. Les outils peuvent appeler uploadWeightsSync avec une file et un pool de commandes. Préparez 16 flottants par requête . Fournissez les plages de tampons et le nombre d’échantillons à recordInferBatch . Allouez 16 flottants de sortie par échantillon. Synchronisez l’accès avant de lire les résultats. Consultez activeInferBackend() , qui dépend du périphérique et de la forme du réseau. L’inférence par lot prend en charge FP16, DP4a, les matrices et les vecteurs coopératifs. recordEvalInline accepte les adresses de tampons sur le périphérique (BDA) ou les liaisons de tampons. Laissez outputDecoded à faux pour conserver toutes les sorties brutes avant décodage. Le format décodé compact omet la fraction verte du lobe large. Évaluer dans un shader # Ajoutez les dossiers des deux modules publics Slang aux chemins d’importation. Pour BDA, vérifiez bdaInlineActive() et inlineAddresses() , puis liez le descripteur de inlineDescBuffer() . Renseignez la géométrie et la vue dans q avant cet appel. hlsl Copier import cynnl ; import cybssrdf ; CyBssrdfRealTimeResult shadeSkin ( CynnlInlineEvalDesc desc , CynnlInlineAddresses net , CyBssrdfSurfaceQuery q ) { q . optical = cybssrdfGetMaterialPreset ( CYBSSRDF_MAT_SKIN ) ; CyBssrdfDecodedParams dec = cybssrdfEvalInline ( desc , 0u , net , q , cybssrdfDefaultDecodeConstants ( ) ) ; return cybssrdfEvalRealTime ( dec , cybssrdfReferenceMfp ( q . optical ) ) ; } Pour le tracé de chemins, appelez cybssrdfSamplePathTrace(dec, cybssrdfReferenceMfp(q.optical), u0, u1, u2, u3) . Pour la variante par liaisons, utilisez inlineBindings() et CynnlInlineBuffers . Le module séparé cybssrdf_coopvec exige un périphérique compatible. Vérifiez coopVecInlineActive() avant de le choisir. Charger le SPIR-V externe # sh Copier cmake --preset vk-noembed cmake --build --preset vk-noembed --parallel ctest --test-dir build/vk-noembed --output-on-failure Distribuez les fichiers de build/vk-noembed/src/vk/spirv/ . Appelez SpirvLibrary::loadDirectory , vérifiez le résultat puis affectez l’adresse de la bibliothèque à VkBssrdfSessionCreateInfo::shaderSource avant la création de la session. Gardez-la en vie pour les programmes créés à la demande. Pour l’entraînement GPU, renseignez BakeConfig::spirvDirectory . import cynnl; import cybssrdf; CyBssrdfRealTimeResult shadeSkin( CynnlInlineEvalDesc desc, CynnlInlineAddresses net, CyBssrdfSurfaceQuery q) { q.optical = cybssrdfGetMaterialPreset(CYBSSRDF_MAT_SKIN); CyBssrdfDecodedParams dec = cybssrdfEvalInline( desc, 0u, net, q, cybssrdfDefaultDecodeConstants()); return cybssrdfEvalRealTime(dec, cybssrdfReferenceMfp(q.optical)); } cmake --preset vk-noembed cmake --build --preset vk-noembed --parallel ctest --test-dir build/vk-noembed --output-on-failure",
+      "headings": [
+        {
+          "id": "session",
+          "text": "Préparer une session",
+          "level": 2
+        },
+        {
+          "id": "inline",
+          "text": "Évaluer dans un shader",
+          "level": 2
+        },
+        {
+          "id": "external",
+          "text": "Charger le SPIR-V externe",
+          "level": 2
+        }
+      ],
+      "anchors": [
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5",
+        "L6",
+        "L7",
+        "L8",
+        "L9",
+        "L10",
+        "L11",
+        "L12",
+        "code-2-L1",
+        "code-2-L2",
+        "code-2-L3"
+      ],
+      "searchSections": [
+        {
+          "anchor": "session",
+          "start": 23,
+          "end": 1379
+        },
+        {
+          "anchor": "inline",
+          "start": 1405,
+          "end": 2379
+        },
+        {
+          "anchor": "external",
+          "start": 2408,
+          "end": 2901
+        }
+      ],
+      "languages": [
+        "hlsl",
+        "bash"
+      ],
+      "code": "import cynnl;\nimport cybssrdf;\n\nCyBssrdfRealTimeResult shadeSkin(\n    CynnlInlineEvalDesc desc, CynnlInlineAddresses net,\n    CyBssrdfSurfaceQuery q)\n{\n    q.optical = cybssrdfGetMaterialPreset(CYBSSRDF_MAT_SKIN);\n    CyBssrdfDecodedParams dec = cybssrdfEvalInline(\n        desc, 0u, net, q, cybssrdfDefaultDecodeConstants());\n    return cybssrdfEvalRealTime(dec, cybssrdfReferenceMfp(q.optical));\n}\ncmake --preset vk-noembed\ncmake --build --preset vk-noembed --parallel\nctest --test-dir build/vk-noembed --output-on-failure",
+      "assets": [],
+      "links": [
+        "#/fr/inputs/query"
+      ],
+      "kind": "guide",
+      "revision": "2699ac287f53"
+    }
+  ]
+}

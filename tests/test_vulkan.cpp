@@ -1,0 +1,513 @@
+// Copyright (c) 2026 CyBSSRDF Contributors
+// SPDX-License-Identifier: MIT
+
+#include "cybssrdf/bake/baker.hpp"
+#include "cybssrdf/core/features.hpp"
+#include "cybssrdf/core/geometry.hpp"
+#include "cybssrdf/core/lobes.hpp"
+#include "cybssrdf/core/loss.hpp"
+#include "cybssrdf/core/model.hpp"
+#include "cybssrdf/core/optical.hpp"
+#include "cybssrdf/core/random_walk.hpp"
+#include "cybssrdf/core/scene.hpp"
+#include "cybssrdf/core/session_cpu.hpp"
+#include "cybssrdf/vk/random_walk_vk.hpp"
+#include "cybssrdf/vk/session_vk.hpp"
+#include "cybssrdf/vk/shader_source.hpp"
+
+#include "cynnl/core/parity.hpp"
+#include "cynnl/vk/buffer.hpp"
+#include "cynnl/vk/headless_host.hpp"
+#include "cynnl/vk/profiler.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+namespace {
+
+using cybssrdf::Status;
+
+int gFailures = 0;
+
+#define CHECK(cond, msg)                                                                   \
+    do {                                                                                   \
+        if (!(cond)) {                                                                     \
+            std::fprintf(stderr, "FAIL [%s:%d]: %s\n", __FILE__, __LINE__, (msg));         \
+            ++gFailures;                                                                   \
+        }                                                                                  \
+    } while (false)
+
+// 1. Test SpirvLibrary + ExternalVkContext non-owning creation (works even with CYBSSRDF_EMBED_SPIRV=OFF)
+void testSpirvLibraryAndExternalContext(cynnl::vk::HeadlessHost& host,
+                                        cybssrdf::vk::SpirvLibrary& spirvLib) {
+    std::printf("[TEST-VK] SpirvLibrary & ExternalVkContext (embeddedSpirv=%d)...\n",
+                cybssrdf::vk::hasEmbeddedSpirv() ? 1 : 0);
+    auto loadRes = spirvLib.loadDirectory(CYBSSRDF_SPIRV_BUILD_DIR, /*requireAll=*/true);
+    CHECK(loadRes.ok(), "SpirvLibrary::loadDirectory(requireAll=true) succeeded");
+    if (loadRes.ok()) {
+        std::printf("  Loaded %u SPIR-V programs from %s\n", loadRes.value(), CYBSSRDF_SPIRV_BUILD_DIR);
+        CHECK(loadRes.value() == static_cast<uint32_t>(cybssrdf::vk::spirvPrograms().size()),
+              "Loaded every program listed in programs.inc");
+    }
+
+    auto mRes = cybssrdf::BssrdfModel::create(cybssrdf::ModelPreset::Tiny, cybssrdf::MaterialPreset::HumanSkin, 7ull);
+    CHECK(mRes.ok(), "Model create ok");
+    cybssrdf::vk::VkBssrdfSessionCreateInfo sinfo{};
+    sinfo.backend = cybssrdf::Backend::GpuFp16;
+    sinfo.shaderSource = &spirvLib;
+    auto sessRes = cybssrdf::vk::VkBssrdfSession::create(host.externalContext(), mRes.value(), sinfo);
+    CHECK(sessRes.ok(), "VkBssrdfSession::create(ExternalVkContext + SpirvLibrary) succeeded");
+}
+
+// 2. Test CPU vs GPU parity across FP16, DP4a, CoopMat, CoopVec (batch AND cynnlEvalInline BDA + buffers)
+void testCpuGpuParity(cynnl::vk::HeadlessHost& host, const cybssrdf::vk::IShaderBinarySource* shaderSrc) {
+    std::printf("[TEST-VK] CPU vs GPU parity (FP16, DP4a, CoopMat, CoopVec, cynnlEvalInline BDA & Buffers)...\n");
+    const auto& ctx = host.ctx();
+    const auto& caps = ctx.capabilities();
+
+    // Create a Balanced (2x32) model (compatible with FP16, DP4a, CoopMat, AND CoopVec!)
+    auto mRes = cybssrdf::BssrdfModel::create(cybssrdf::ModelPreset::Balanced, cybssrdf::MaterialPreset::Universal, 2026ull);
+    CHECK(mRes.ok(), "Balanced model created");
+    auto& model = mRes.value();
+
+    constexpr uint32_t kSamples = 512u;
+    std::vector<float> features(static_cast<size_t>(kSamples) * cybssrdf::kFeatureDim);
+    uint64_t rng = 0x123456789abcdef0ull;
+    for (uint32_t i = 0u; i < kSamples; ++i) {
+        cybssrdf::OpticalParams opt{};
+        cybssrdf::GeometryParams geom{};
+        cybssrdf::Vec3 view{};
+        cybssrdf::sampleTrainingQuery(cybssrdf::MaterialPreset::Universal, rng, opt, geom, view);
+        cybssrdf::LocalSurfaceQuery q{opt, cybssrdf::describeGeometry(geom), view};
+        cybssrdf::packFeatures(q, std::span<float, cybssrdf::kFeatureDim>(
+            features.data() + static_cast<size_t>(i) * cybssrdf::kFeatureDim, cybssrdf::kFeatureDim));
+    }
+
+    // CPU FP32 reference
+    std::vector<float> cpuRaw(static_cast<size_t>(kSamples) * cybssrdf::kOutputDim);
+    auto cpuSess = cybssrdf::CpuBssrdfSession::create(&model, {cybssrdf::Backend::NeuralCpu, kSamples}).value();
+    CHECK(cpuSess.evalRawOutputsBatch(features, cpuRaw, kSamples).ok(), "CPU reference eval succeeded");
+
+    const VkDeviceSize inBytes = features.size() * sizeof(float);
+    const VkDeviceSize outBytes = cpuRaw.size() * sizeof(float);
+    auto inBuf = cynnl::vk::GpuBuffer::create(
+        ctx, inBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT).value();
+    auto outBuf = cynnl::vk::GpuBuffer::create(
+        ctx, outBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT).value();
+    CHECK(inBuf.uploadHost(features.data(), inBytes).ok(), "upload features");
+
+    const std::array<cybssrdf::Backend, 4> backends = {
+        cybssrdf::Backend::GpuFp16,
+        cybssrdf::Backend::GpuDp4a,
+        cybssrdf::Backend::GpuCoopMat,
+        cybssrdf::Backend::GpuCoopVec
+    };
+
+    std::vector<float> gpuRaw(cpuRaw.size());
+
+    for (auto b : backends) {
+        if (b == cybssrdf::Backend::GpuDp4a && !caps.supportsDp4a) {
+            std::printf("  [skip] %s (not supported on device)\n", cybssrdf::backendName(b));
+            continue;
+        }
+        if (b == cybssrdf::Backend::GpuCoopMat && !caps.canUseCoopMat16x16x16) {
+            std::printf("  [skip] %s (not supported on device)\n", cybssrdf::backendName(b));
+            continue;
+        }
+        if (b == cybssrdf::Backend::GpuCoopVec && !caps.supportsCoopVec) {
+            std::printf("  [skip] %s (not supported on device)\n", cybssrdf::backendName(b));
+            continue;
+        }
+
+        cybssrdf::vk::VkBssrdfSessionCreateInfo info{};
+        info.backend = b;
+        info.maxInferBatchSize = kSamples;
+        info.shaderSource = shaderSrc;
+        auto sessRes = cybssrdf::vk::VkBssrdfSession::create(ctx, model, info);
+        CHECK(sessRes.ok(), "VkBssrdfSession::create succeeded");
+        if (!sessRes.ok()) continue;
+        auto& sess = sessRes.value();
+
+        // Upload weights via StagingRange
+        const uint64_t upBytes = sess.uploadStagingBytes();
+        auto upBuf = cynnl::vk::GpuBuffer::create(
+            ctx, upBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT).value();
+        void* mapped = nullptr;
+        CHECK(ctx.table().vkMapMemory(ctx.device(), upBuf.memory(), 0, upBytes, 0, &mapped) == VK_SUCCESS, "map staging");
+        cynnl::vk::StagingRange sr{upBuf.slice(), mapped};
+        Status recSt = Status::success();
+        auto subSt = host.submitAndWait([&](VkCommandBuffer cmd) {
+            recSt = sess.recordUploadWeights(cmd, model, sr);
+            if (!recSt.ok()) return;
+            ctx.barrierAllComputeTransfer(cmd);
+            recSt = sess.recordInferBatch(cmd, inBuf.slice(), outBuf.slice(), kSamples);
+            if (!recSt.ok()) return;
+            ctx.barrierToHost(cmd);
+        });
+        ctx.table().vkUnmapMemory(ctx.device(), upBuf.memory());
+        CHECK(subSt.ok() && recSt.ok(), "batch infer submitted ok");
+        CHECK(outBuf.downloadHost(gpuRaw.data(), outBytes).ok(), "download batch out");
+
+        float maxErr = 0.0f;
+        for (size_t i = 0u; i < cpuRaw.size(); ++i) {
+            maxErr = std::max(maxErr, std::abs(gpuRaw[i] - cpuRaw[i]));
+        }
+        const float tol = (b == cybssrdf::Backend::GpuDp4a) ? 0.08f : 0.01f;
+        std::printf("  batch  %-8s (active=%-8s): maxAbsErr=%.5f (tol=%.3f)\n",
+                    cybssrdf::backendName(b),
+                    cynnl::executionBackendName(sess.activeInferBackend()),
+                    maxErr, tol);
+        CHECK(maxErr <= tol, "batch CPU vs GPU parity within tolerance");
+
+        // Test cynnlEvalInline (both BDA CynnlInlineAddresses and bound CynnlInlineBuffers)
+        if (b == cybssrdf::Backend::GpuFp16 || b == cybssrdf::Backend::GpuCoopVec) {
+            const bool preferCv = (b == cybssrdf::Backend::GpuCoopVec);
+            for (int pathMode = 0; pathMode < 2; ++pathMode) {
+                const bool useBda = (pathMode == 0);
+                if (useBda && !sess.bdaInlineActive()) continue;
+                Status inSt = Status::success();
+                auto subIn = host.submitAndWait([&](VkCommandBuffer cmd) {
+                    inSt = sess.recordEvalInline(cmd, inBuf.slice(), outBuf.slice(), kSamples,
+                                                 useBda, /*outputDecoded=*/false, preferCv);
+                    ctx.barrierToHost(cmd);
+                });
+                CHECK(subIn.ok() && inSt.ok(), "inline eval ok");
+                CHECK(outBuf.downloadHost(gpuRaw.data(), outBytes).ok(), "download inline out");
+                float maxInErr = 0.0f;
+                for (size_t i = 0u; i < cpuRaw.size(); ++i) {
+                    maxInErr = std::max(maxInErr, std::abs(gpuRaw[i] - cpuRaw[i]));
+                }
+                std::printf("  inline %-8s (%s): maxAbsErr=%.5f\n",
+                            cybssrdf::backendName(b), useBda ? "BDA    " : "Buffers", maxInErr);
+                CHECK(maxInErr <= 0.01f, "cynnlEvalInline CPU vs GPU parity <= 0.01");
+            }
+        }
+    }
+}
+
+// 3. Test GPU Random-Walk vs CPU Random-Walk statistical parity + GPU Loss/Grad exact parity
+void testRandomWalkAndLossGpuParity(cynnl::vk::HeadlessHost& host,
+                                    const cybssrdf::vk::IShaderBinarySource* shaderSrc) {
+    std::printf("[TEST-VK] GPU Random-Walk statistical parity & GPU Loss/Grad exact parity...\n");
+    const auto& ctx = host.ctx();
+    auto rwGen = cybssrdf::vk::VkRandomWalkGenerator::create(ctx, shaderSrc).value();
+    auto lossKernel = cybssrdf::vk::VkBssrdfLossGradKernel::create(ctx, shaderSrc).value();
+
+    // 5 fixed test cases (one per calibrated geometry shape)
+    constexpr uint32_t kCount = 5u;
+    constexpr uint32_t kWalks = 4096u;
+    std::vector<cybssrdf::vk::FixedQueryRecord> recs(kCount);
+    const auto skin = cybssrdf::getMaterialPreset(cybssrdf::MaterialPreset::HumanSkin);
+    for (uint32_t i = 0u; i < kCount; ++i) {
+        recs[i].optical = skin;
+        recs[i].geom.shape = i;
+        recs[i].geom.radius = 0.012f;
+        recs[i].geom.thickness = 0.0020f;
+        recs[i].geom.wedgeSlope = 0.18f;
+        recs[i].viewLocal[0] = 0.1f;
+        recs[i].viewLocal[1] = 0.0f;
+        recs[i].viewLocal[2] = 0.9949874f;
+    }
+
+    auto qBuf = cynnl::vk::GpuBuffer::create(
+        ctx, kCount * sizeof(cybssrdf::vk::FixedQueryRecord),
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT).value();
+    auto fBuf = cynnl::vk::GpuBuffer::create(
+        ctx, kCount * cybssrdf::kFeatureDim * sizeof(float),
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT).value();
+    auto tBuf = cynnl::vk::GpuBuffer::create(
+        ctx, kCount * sizeof(cybssrdf::BssrdfTrainTarget),
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT).value();
+    CHECK(qBuf.uploadHost(recs.data(), kCount * sizeof(cybssrdf::vk::FixedQueryRecord)).ok(), "upload fixed queries");
+
+    Status recSt = Status::success();
+    auto subSt = host.submitAndWait([&](VkCommandBuffer cmd) {
+        recSt = rwGen.recordEstimateFixed(cmd, qBuf.slice(), fBuf.slice(), tBuf.slice(), kCount, kWalks, 555ull);
+        ctx.barrierToHost(cmd);
+    });
+    CHECK(subSt.ok() && recSt.ok(), "GPU fixed Random-Walk succeeded");
+
+    std::vector<cybssrdf::BssrdfTrainTarget> gpuTgts(kCount);
+    CHECK(tBuf.downloadHost(gpuTgts.data(), kCount * sizeof(cybssrdf::BssrdfTrainTarget)).ok(), "download RW targets");
+
+    for (uint32_t i = 0u; i < kCount; ++i) {
+        const cybssrdf::Vec3 view{recs[i].viewLocal[0], recs[i].viewLocal[1], recs[i].viewLocal[2]};
+        const auto cpuTgt = cybssrdf::estimateRandomWalkTarget(recs[i].optical, recs[i].geom, view, kWalks, 999ull + i);
+        const float diffF = std::abs(gpuTgts[i].targetFrontRgb[0] - cpuTgt.targetFrontRgb[0]);
+        const float diffB = std::abs(gpuTgts[i].targetBackRgb[0] - cpuTgt.targetBackRgb[0]);
+        std::printf("  shape %u: frontR cpu=%.4f gpu=%.4f | backR cpu=%.4f gpu=%.4f\n",
+                    i, cpuTgt.targetFrontRgb[0], gpuTgts[i].targetFrontRgb[0],
+                    cpuTgt.targetBackRgb[0], gpuTgts[i].targetBackRgb[0]);
+        CHECK(diffF < 0.04f && diffB < 0.04f, "GPU vs CPU Random-Walk statistical parity (< 0.04)");
+    }
+
+    // Exact GPU vs CPU loss + gradient parity check
+    std::vector<float> rawOut(static_cast<size_t>(kCount) * cybssrdf::kOutputDim);
+    for (size_t i = 0u; i < rawOut.size(); ++i) {
+        rawOut[i] = -0.8f + 0.25f * static_cast<float>(i % 9u);
+    }
+    auto rawBuf = cynnl::vk::GpuBuffer::create(
+        ctx, rawOut.size() * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT).value();
+    auto gradBuf = cynnl::vk::GpuBuffer::create(
+        ctx, rawOut.size() * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT).value();
+    auto lossBuf = cynnl::vk::GpuBuffer::create(
+        ctx, kCount * 4u * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT).value();
+    CHECK(rawBuf.uploadHost(rawOut.data(), rawOut.size() * sizeof(float)).ok(), "upload rawOut");
+
+    auto subLg = host.submitAndWait([&](VkCommandBuffer cmd) {
+        recSt = lossKernel.recordLossAndGrad(cmd, rawBuf.slice(), tBuf.slice(), gradBuf.slice(), lossBuf.slice(), kCount);
+        ctx.barrierToHost(cmd);
+    });
+    CHECK(subLg.ok() && recSt.ok(), "GPU loss/grad kernel succeeded");
+
+    std::vector<float> gpuGrads(rawOut.size()), cpuGrads(rawOut.size());
+    CHECK(gradBuf.downloadHost(gpuGrads.data(), gpuGrads.size() * sizeof(float)).ok(), "download gpu grads");
+    (void)cybssrdf::computeBatchLossAndGrad(rawOut, gpuTgts, cpuGrads, kCount);
+
+    float maxGradDiff = 0.0f;
+    for (size_t i = 0u; i < cpuGrads.size(); ++i) {
+        maxGradDiff = std::max(maxGradDiff, std::abs(gpuGrads[i] - cpuGrads[i]));
+    }
+    std::printf("  GPU vs CPU dL/dOutput maxAbsErr = %.3e\n", maxGradDiff);
+    CHECK(maxGradDiff < 1e-4f, "GPU vs CPU loss gradient exact parity (< 1e-4)");
+}
+
+// 4. GPU split forward/backward baking + Backlit validation scene (GT 512 SPP vs Burley vs CyBSSRDF)
+void testGpuBakingAndBacklitScene(cynnl::vk::HeadlessHost& host,
+                                  const cybssrdf::vk::IShaderBinarySource* shaderSrc) {
+    std::printf("[TEST-VK] GPU split forward/backward baking + Backlit scene (RW 16-bounce 512 SPP vs Burley vs CyBSSRDF)...\n");
+    const auto& ctx = host.ctx();
+
+    // Bake a Balanced (2x32) universal model on GPU in ~1 second!
+    cybssrdf::BakeConfig bcfg{};
+    bcfg.backend = cybssrdf::BakeBackend::Gpu;
+    bcfg.preset = cybssrdf::ModelPreset::Balanced;
+    bcfg.material = cybssrdf::MaterialPreset::Universal;
+    bcfg.steps = 600u;
+    bcfg.batchSize = 4096u;
+    bcfg.walksPerSample = 32u;
+    bcfg.learningRate = 5e-3f;
+    bcfg.seed = 2026ull;
+    bcfg.deviceFilter = ctx.capabilities().deviceName;
+
+    auto bakeRes = cybssrdf::bakeGpu(bcfg);
+    CHECK(bakeRes.ok(), "bakeGpu succeeded");
+    if (!bakeRes.ok()) return;
+
+    const auto& bst = bakeRes.value().stats;
+    std::printf("  GPU bake (%s): %.2f M walks/s (%.2fs) | loss %.4f -> %.4f (front=%.4f back=%.4f)\n",
+                bst.deviceName.c_str(), bst.walksPerSecond * 1e-6, bst.elapsedSeconds,
+                bst.initialLoss, bst.finalLoss, bst.finalBreakdown.frontRelL2, bst.finalBreakdown.backRelL2);
+    CHECK(bst.finalLoss < bst.initialLoss * 0.40f, "GPU baker converged strongly (>60% loss drop)");
+
+    // Set up VkBssrdfSession with the freshly baked model
+    cybssrdf::vk::VkBssrdfSessionCreateInfo sinfo{};
+    sinfo.backend = cybssrdf::Backend::NeuralAuto;
+    sinfo.shaderSource = shaderSrc;
+    auto sess = cybssrdf::vk::VkBssrdfSession::create(ctx, bakeRes.value().model, sinfo).value();
+    CHECK(sess.uploadWeightsSync(host.queue(), host.commandPool(), bakeRes.value().model).ok(), "upload baked model");
+
+    // Render backlit validation scene at 320x180:
+    //   - Ground Truth: Random-Walk 16 bounces, 512 SPP
+    //   - Analytical Burley: 16 SPP
+    //   - CyBSSRDF Mode 1 (1 probe via cynnlEvalInline BDA): 16 SPP
+    cybssrdf::SceneRenderParams rp{};
+    rp.width = 320u;
+    rp.height = 180u;
+    rp.maxRwBounces = 16u;
+    rp.seed = 1337u;
+
+    const size_t nPix = static_cast<size_t>(rp.width) * rp.height;
+    const VkDeviceSize imgBytes = nPix * 3u * sizeof(float);
+    const VkDeviceSize maskBytes = nPix * sizeof(uint32_t);
+
+    auto imgBuf = cynnl::vk::GpuBuffer::create(
+        ctx, imgBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT).value();
+    auto maskBuf = cynnl::vk::GpuBuffer::create(
+        ctx, maskBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT).value();
+    auto prof = cynnl::vk::VkTimestampProfiler::create(ctx, 8u).value();
+
+    auto runRender = [&](uint32_t method, uint32_t spp, std::vector<float>& outImg, double& outMs, uint32_t reps = 1u) {
+        rp.spp = spp;
+        Status recSt = Status::success();
+        // Warmup dispatch
+        (void)host.submitAndWait([&](VkCommandBuffer cmd) {
+            (void)sess.recordRenderScene(cmd, imgBuf.slice(), maskBuf.slice(), rp, method, {}, true);
+        });
+        auto sub = host.submitAndWait([&](VkCommandBuffer cmd) {
+            prof.reset(cmd, 2u);
+            prof.writeTimestamp(cmd, 0u, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT);
+            for (uint32_t r = 0u; r < reps; ++r) {
+                recSt = sess.recordRenderScene(cmd, imgBuf.slice(), maskBuf.slice(), rp, method, {}, true);
+                if (!recSt.ok()) return;
+                ctx.barrierComputeToCompute(cmd);
+            }
+            prof.writeTimestamp(cmd, 1u, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT);
+            ctx.barrierToHost(cmd);
+        });
+        CHECK(sub.ok() && recSt.ok(), "recordRenderScene succeeded");
+        auto ticks = prof.readResults(2u).value();
+        outMs = prof.ticksToMs(ticks[0], ticks[1]) / static_cast<double>(reps);
+        outImg.resize(nPix * 3u);
+        CHECK(imgBuf.downloadHost(outImg.data(), imgBytes).ok(), "download rendered image");
+    };
+
+    std::vector<float> imgGt, imgBurley, imgCy;
+    double msGt512 = 0.0, msBurley16 = 0.0, msCy16 = 0.0;
+    runRender(0u, 512u, imgGt, msGt512, 1u);
+    runRender(1u, 16u, imgBurley, msBurley16, 1u);
+    runRender(2u, 16u, imgCy, msCy16, 1u);
+
+    // Measure true 1080p (1920x1080, 4 SPP closeup backlit SSS) GPU speedup in DEVICE_LOCAL VRAM:
+    // Random-Walk 16 bounces vs CyBSSRDF 1-probe (Inline CoopVec BDA when supported, else Batch + Mode 1).
+    double msRw1080 = 1e9, msCy1080 = 1e9;
+    {
+        cybssrdf::SceneRenderParams bp{};
+        bp.width = 1920u;
+        bp.height = 1080u;
+        bp.spp = 4u;
+        bp.maxRwBounces = 16u;
+        bp.seed = 42u;
+        bp.closeupEar = true;
+        const uint32_t bPix = bp.width * bp.height;
+        auto dImg = cynnl::vk::GpuBuffer::create(
+            ctx, static_cast<VkDeviceSize>(bPix) * 3u * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT).value();
+        auto dMask = cynnl::vk::GpuBuffer::create(
+            ctx, static_cast<VkDeviceSize>(bPix) * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT).value();
+
+        auto timeScene = [&](uint32_t method) -> double {
+            double best = 1e9;
+            for (int iter = 0; iter < 5; ++iter) {
+                Status st = Status::success();
+                auto sub = host.submitAndWait([&](VkCommandBuffer cmd) {
+                    prof.reset(cmd, 2u);
+                    prof.writeTimestamp(cmd, 0u, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT);
+                    st = sess.recordRenderScene(cmd, dImg.slice(), dMask.slice(), bp, method, {}, true);
+                    prof.writeTimestamp(cmd, 1u, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT);
+                });
+                CHECK(sub.ok() && st.ok(), "1080p timing dispatch ok");
+                auto ticks = prof.readResults(2u).value();
+                const double ms = prof.ticksToMs(ticks[0], ticks[1]);
+                if (iter > 0 && ms < best) best = ms;
+            }
+            return best;
+        };
+
+        msRw1080 = timeScene(0u);
+        if (sess.coopVecInlineActive()) {
+            msCy1080 = timeScene(2u);
+        } else {
+            // Non-CoopVec GPUs (e.g. AMD Radeon): batch CyNNL (CoopMat/FP16) + 1-probe shading
+            cybssrdf::vk::VkBssrdfSessionCreateInfo bInfo{};
+            bInfo.backend = cybssrdf::Backend::NeuralAuto;
+            bInfo.maxInferBatchSize = bPix;
+            bInfo.shaderSource = shaderSrc;
+            auto bSess = cybssrdf::vk::VkBssrdfSession::create(ctx, bakeRes.value().model, bInfo).value();
+            CHECK(bSess.uploadWeightsSync(host.queue(), host.commandPool(), bakeRes.value().model).ok(), "upload batch sess");
+
+            auto dFeats = cynnl::vk::GpuBuffer::create(
+                ctx, static_cast<VkDeviceSize>(bPix) * cybssrdf::kFeatureDim * sizeof(float),
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT).value();
+            auto dRaw = cynnl::vk::GpuBuffer::create(
+                ctx, static_cast<VkDeviceSize>(bPix) * cybssrdf::kOutputDim * sizeof(float),
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT).value();
+            (void)host.submitAndWait([&](VkCommandBuffer cmd) {
+                (void)bSess.recordRenderScene(cmd, dFeats.slice(), dMask.slice(), bp, 5u, {}, false);
+            });
+            for (int iter = 0; iter < 5; ++iter) {
+                Status st = Status::success();
+                auto sub = host.submitAndWait([&](VkCommandBuffer cmd) {
+                    prof.reset(cmd, 2u);
+                    prof.writeTimestamp(cmd, 0u, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT);
+                    st = bSess.recordInferBatch(cmd, dFeats.slice(), dRaw.slice(), bPix);
+                    if (!st.ok()) return;
+                    ctx.barrierComputeToCompute(cmd);
+                    st = bSess.recordRenderScene(cmd, dImg.slice(), dMask.slice(), bp, 4u, dRaw.slice(), false);
+                    prof.writeTimestamp(cmd, 1u, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT);
+                });
+                CHECK(sub.ok() && st.ok(), "1080p batch timing ok");
+                auto ticks = prof.readResults(2u).value();
+                const double ms = prof.ticksToMs(ticks[0], ticks[1]);
+                if (iter > 0 && ms < msCy1080) msCy1080 = ms;
+            }
+        }
+    }
+
+    std::vector<uint32_t> maskU32(nPix);
+    CHECK(maskBuf.downloadHost(maskU32.data(), maskBytes).ok(), "download backlit mask");
+    std::vector<uint8_t> maskU8(nPix);
+    for (size_t i = 0u; i < nPix; ++i) {
+        maskU8[i] = static_cast<uint8_t>(maskU32[i] != 0u ? 1u : 0u);
+    }
+
+    const auto mBurley = cybssrdf::computeImageMetrics(imgGt, imgBurley, rp.width, rp.height, maskU8);
+    const auto mCy = cybssrdf::computeImageMetrics(imgGt, imgCy, rp.width, rp.height, maskU8);
+
+    const double speedup = (msCy1080 > 1e-6) ? (msRw1080 / msCy1080) : 0.0;
+    std::printf("  Backlit Scene (320x180, GT = Random-Walk 16-bounce 512 SPP in %.2f ms):\n", msGt512);
+    std::printf("    Analytical Burley: PSNR=%.2f dB  RelMSE=%.4f | Backlit-zone PSNR=%.2f dB  RelMSE=%.4f\n",
+                mBurley.psnrDb, mBurley.relMse, mBurley.backlitPsnrDb, mBurley.backlitRelMse);
+    std::printf("    CyBSSRDF (1-probe): PSNR=%.2f dB  RelMSE=%.4f | Backlit-zone PSNR=%.2f dB  RelMSE=%.4f\n",
+                mCy.psnrDb, mCy.relMse, mCy.backlitPsnrDb, mCy.backlitRelMse);
+    std::printf("    1080p 4-SPP GPU time (DEVICE_LOCAL): Random-Walk=%.3f ms vs CyBSSRDF=%.3f ms (speedup = %.2fx)\n",
+                msRw1080, msCy1080, speedup);
+
+    CHECK(mCy.backlitPsnrDb > mBurley.backlitPsnrDb + 2.0,
+          "CyBSSRDF substantially outperforms Burley dipole on thin backlit geometry (+2 dB PSNR)");
+    CHECK(mCy.relMse < mBurley.relMse * 0.5,
+          "CyBSSRDF cuts overall scene RelMSE by >50% vs Burley dipole");
+    CHECK(mCy.backlitRelMse < mBurley.backlitRelMse * 0.75,
+          "CyBSSRDF substantially cuts thin backlit RelMSE vs Burley dipole");
+    CHECK(speedup > 1.25, "CyBSSRDF 1-probe is faster than 16-bounce Random-Walk on GPU");
+}
+
+} // namespace
+
+int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    cynnl::vk::HeadlessHostOptions opts{};
+    auto hostRes = cynnl::vk::HeadlessHost::create(opts);
+    if (!hostRes.ok()) {
+        std::fprintf(stderr, "HeadlessHost::create failed: %s\n", hostRes.status().message.c_str());
+        return 1;
+    }
+    auto& host = *hostRes.value();
+    const auto& caps = host.ctx().capabilities();
+    std::printf("=== cybssrdf-tests-vulkan on %s (API %u.%u, CoopVec=%d CoopMat=%d DP4a=%d BDA=%d) ===\n",
+                caps.deviceName.c_str(),
+                VK_API_VERSION_MAJOR(caps.apiVersion), VK_API_VERSION_MINOR(caps.apiVersion),
+                caps.supportsCoopVec ? 1 : 0, caps.canUseCoopMat16x16x16 ? 1 : 0,
+                caps.supportsDp4a ? 1 : 0, caps.supportsBufferDeviceAddress ? 1 : 0);
+
+    cybssrdf::vk::SpirvLibrary spirvLib;
+    testSpirvLibraryAndExternalContext(host, spirvLib);
+    const cybssrdf::vk::IShaderBinarySource* src = cybssrdf::vk::hasEmbeddedSpirv() ? nullptr : &spirvLib;
+
+    testCpuGpuParity(host, src);
+    testRandomWalkAndLossGpuParity(host, src);
+    testGpuBakingAndBacklitScene(host, src);
+
+    if (gFailures == 0) {
+        std::printf("\nALL cybssrdf-tests-vulkan PASSED on %s!\n", caps.deviceName.c_str());
+        return 0;
+    }
+    std::fprintf(stderr, "\ncybssrdf-tests-vulkan FAILED with %d failure(s).\n", gFailures);
+    return 1;
+}
