@@ -17,12 +17,12 @@ jobs:
         os: [ ubuntu-latest, windows-latest ]
     steps:
       - name: Checkout CyBSSRDF
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: CyBSSRDF
 
       - name: Checkout CyNNL 0.4.0
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: MrMybal/CyNNL
           ref: e2d1a90b2505ab5409361ef04d010060493e0131

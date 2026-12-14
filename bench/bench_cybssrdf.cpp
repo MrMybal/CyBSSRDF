@@ -31,19 +31,26 @@ void printUsage(const char* argv0) {
         "Usage: %s [options]\n"
         "  --dump-images <dir>    Dump PPM comparisons (gt_random_walk, burley_dipole, cybssrdf_pt,\n"
         "                         cybssrdf_backlit_ear, error_vs_gt)\n"
+#if CYBSSRDF_HAS_VULKAN
         "  --device <substring>   Select Vulkan GPU by name substring (e.g. '3090', 'AMD')\n"
         "  --bake-steps <N>       GPU baking steps per preset (default: 600)\n"
         "  --spp <N>              Samples per pixel for frame timing (default: 4)\n"
         "  --dump-width <N>       PPM dump width (default: 640, height = 9/16)\n"
         "  --skip-ultra           Skip Ultra (3x48) preset (faster on low-power iGPUs)\n",
+#else
+        "  --bake-steps <N>       CPU baking steps for Tiny (default and maximum: 120)\n"
+        "  GPU options (--device, --spp, --dump-width, --skip-ultra) are ignored.\n",
+#endif
         argv0);
 }
 
+#if CYBSSRDF_HAS_VULKAN
 double median(std::vector<double> vals) {
     if (vals.empty()) return 0.0;
     std::sort(vals.begin(), vals.end());
     return vals[vals.size() / 2u];
 }
+#endif
 
 } // namespace
 
@@ -51,11 +58,12 @@ int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
 
     std::filesystem::path dumpDir;
-    std::string deviceFilter;
     uint32_t bakeSteps = 600u;
-    uint32_t timingSpp = 4u;
-    uint32_t dumpW = 640u;
-    bool skipUltra = false;
+    // Both builds accept the same arguments, but only Vulkan uses these settings.
+    [[maybe_unused]] std::string deviceFilter;
+    [[maybe_unused]] uint32_t timingSpp = 4u;
+    [[maybe_unused]] uint32_t dumpW = 640u;
+    [[maybe_unused]] bool skipUltra = false;
 
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
