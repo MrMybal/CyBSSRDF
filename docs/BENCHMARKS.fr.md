@@ -14,7 +14,7 @@ Les chiffres publiés avant cette date ne sont pas comparables : leur référenc
 | **CyBSSRDF Balanced (2×32) — Mode 2** | **29.48 dB (+8.36 dB)** | **0.0238 (divisée par 2.7)** | **28.07 dB (+16.52 dB)** | **0.0692 (divisée par 5.9)** |
 | **CyBSSRDF Ultra (3×48) — Mode 1** | **29.30 dB (+8.18 dB)** | **0.0260 (divisée par 2.5)** | **29.59 dB (+18.04 dB)** | **0.0549 (divisée par 7.5)** |
 
-La scène éclaire toute la lumière transmise depuis un seul point de sortie. Avec des marches exactes, ce raccourci est juste sur la lame mince mais 3 à 68 % trop lumineux sur le cylindre de cire : les chiffres à contre-jour mesurent donc aussi ce raccourci. Comparée à de longues marches sur 4 096 requêtes tirées au hasard, la lumière moyenne réfléchie et transmise par Balanced est juste à 2 % près après 600 étapes.
+La scène éclaire toute la lumière transmise depuis un seul point de sortie. Avec des marches exactes, ce raccourci est juste sur la lame mince mais 3 à 68 % trop lumineux sur le cylindre de cire : les chiffres à contre-jour mesurent donc aussi ce raccourci. Comparée à de longues marches sur 4 096 requêtes tirées au hasard, la lumière moyenne réfléchie et transmise par Balanced est juste à environ 2 % près après 600 étapes.
 
 ## Temps GPU par image — NVIDIA GeForce RTX 3090 (CoopVec + CoopMat + DP4a + BDA)
 

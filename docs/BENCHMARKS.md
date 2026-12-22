@@ -14,7 +14,7 @@ Figures published before this date are not comparable: their reference stopped a
 | **CyBSSRDF Balanced (2×32) — Mode 2** | **29.48 dB (+8.36 dB)** | **0.0238 (2.7× lower)** | **28.07 dB (+16.52 dB)** | **0.0692 (5.9× lower)** |
 | **CyBSSRDF Ultra (3×48) — Mode 1** | **29.30 dB (+8.18 dB)** | **0.0260 (2.5× lower)** | **29.59 dB (+18.04 dB)** | **0.0549 (7.5× lower)** |
 
-The scene lights all the transmitted light from a single exit point. With exact walks, this is right on the thin wedge but 3 to 68 % too bright on the wax cylinder, so the backlit figures also measure this shortcut. Compared with long walks at 4,096 random queries, the mean reflected and transmitted light of Balanced is within 2 % after 600 steps.
+The scene lights all the transmitted light from a single exit point. With exact walks, this is right on the thin wedge but 3 to 68 % too bright on the wax cylinder, so the backlit figures also measure this shortcut. Compared with long walks at 4,096 random queries, the mean reflected and transmitted light of Balanced is within about 2 % after 600 steps.
 
 ## GPU Frame Time — NVIDIA GeForce RTX 3090 (CoopVec + CoopMat + DP4a + BDA)
 
