@@ -5,7 +5,7 @@ description: Upload weights, select a backend and supply external shader binarie
 section: Integration
 parent: inputs
 order: 5
-revision: 1
+revision: 2
 ---
 
 ## Prepare a session {#session}
@@ -30,7 +30,7 @@ CyBssrdfRealTimeResult shadeSkin(
     CynnlInlineEvalDesc desc, CynnlInlineAddresses net,
     CyBssrdfSurfaceQuery q)
 {
-    q.optical = cybssrdfGetMaterialPreset(CYBSSRDF_MAT_SKIN);
+    q.optical = cybssrdfGetMaterialPreset(CYBSSRDF_MAT_SKIN); // centimetres
     CyBssrdfDecodedParams dec = cybssrdfEvalInline(
         desc, 0u, net, q, cybssrdfDefaultDecodeConstants());
     return cybssrdfEvalRealTime(dec, cybssrdfReferenceMfp(q.optical));

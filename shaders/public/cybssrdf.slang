@@ -36,6 +36,13 @@ public static const uint CYBSSRDF_MAT_JADE      = 3u;
 public static const uint CYBSSRDF_MAT_LEAF      = 4u;
 public static const uint CYBSSRDF_MAT_UNIVERSAL = 255u;
 
+// All the lengths of a query (mean free paths, thicknesses, radii) share one unit and curvatures use its
+// inverse. A unit is given as its number in one metre (see kDefaultUnitsPerMeter in optical.hpp).
+public static const float CYBSSRDF_METER_UNITS      = 1.0;
+public static const float CYBSSRDF_CENTIMETER_UNITS = 100.0;
+public static const float CYBSSRDF_MILLIMETER_UNITS = 1000.0;
+public static const float CYBSSRDF_DEFAULT_UNITS_PER_METER = CYBSSRDF_CENTIMETER_UNITS;
+
 // 32-byte POD matching cybssrdf::OpticalParams
 public struct CyBssrdfOpticalParams {
     public float3 diffuseAlbedo;
@@ -180,35 +187,37 @@ public void cybssrdfBuildOrthonormalBasis(float3 n, out float3 t, out float3 b) 
     b = float3(bb, s + n.y * n.y * a, -n.y);
 }
 
-public CyBssrdfOpticalParams cybssrdfGetMaterialPreset(uint preset) {
+// Mean free paths in scene units: centimetres by default, otherwise pass the number of units in one metre
+// (CYBSSRDF_METER_UNITS, CYBSSRDF_MILLIMETER_UNITS). Same table as getMaterialPreset in optical.cpp.
+public CyBssrdfOpticalParams cybssrdfGetMaterialPreset(uint preset, float unitsPerMeter = CYBSSRDF_DEFAULT_UNITS_PER_METER) {
     CyBssrdfOpticalParams p;
     if (preset == CYBSSRDF_MAT_WAX) {
         p.diffuseAlbedo = float3(0.94, 0.87, 0.72);
         p.anisotropy = 0.65;
-        p.meanFreePath = float3(0.0140, 0.0095, 0.0052);
+        p.meanFreePath = float3(1.40, 0.95, 0.52);
         p.ior = 1.44;
     } else if (preset == CYBSSRDF_MAT_MARBLE) {
         p.diffuseAlbedo = float3(0.88, 0.87, 0.85);
         p.anisotropy = 0.50;
-        p.meanFreePath = float3(0.0085, 0.0072, 0.0058);
+        p.meanFreePath = float3(0.85, 0.72, 0.58);
         p.ior = 1.49;
     } else if (preset == CYBSSRDF_MAT_JADE) {
         p.diffuseAlbedo = float3(0.48, 0.78, 0.55);
         p.anisotropy = 0.60;
-        p.meanFreePath = float3(0.0045, 0.0110, 0.0055);
+        p.meanFreePath = float3(0.45, 1.10, 0.55);
         p.ior = 1.61;
     } else if (preset == CYBSSRDF_MAT_LEAF) {
         p.diffuseAlbedo = float3(0.38, 0.76, 0.24);
         p.anisotropy = 0.72;
-        p.meanFreePath = float3(0.0018, 0.0042, 0.0010);
+        p.meanFreePath = float3(0.18, 0.42, 0.10);
         p.ior = 1.42;
     } else {
-        // HumanSkin default
         p.diffuseAlbedo = float3(0.83, 0.56, 0.44);
         p.anisotropy = 0.80;
-        p.meanFreePath = float3(0.0048, 0.0017, 0.0008);
+        p.meanFreePath = float3(0.48, 0.17, 0.08);
         p.ior = 1.40;
     }
+    p.meanFreePath *= unitsPerMeter / CYBSSRDF_CENTIMETER_UNITS;
     return p;
 }
 

@@ -22,6 +22,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -69,7 +70,7 @@ void testSerializerCrc32() {
 
         cybssrdf::LocalSurfaceQuery q{};
         q.optical = cybssrdf::getMaterialPreset(cybssrdf::MaterialPreset::HumanSkin);
-        q.geom = {15.0f, 5.0f, 0.003f, 0.0035f};
+        q.geom = {0.15f, 0.05f, 0.3f, 0.35f};
         q.viewLocal = {0.2f, -0.1f, 0.9746794f};
         const auto f = cybssrdf::packFeatures(q);
 
@@ -116,6 +117,68 @@ void testSerializerCrc32() {
     CHECK(fileLoaded.ok(), "loadModelFromFile succeeded");
     std::error_code ec;
     std::filesystem::remove(tmpFile, ec);
+}
+
+// Lengths: presets in centimetres by default, results independent of the unit, unit recorded in model files
+void testLengthUnits() {
+    std::printf("[TEST] Length units...\n");
+    using namespace cybssrdf;
+    const OpticalParams cm = getMaterialPreset(MaterialPreset::HumanSkin);
+    const OpticalParams m = getMaterialPreset(MaterialPreset::HumanSkin, kMeterUnits);
+    const OpticalParams mm = getMaterialPreset(MaterialPreset::HumanSkin, kMillimeterUnits);
+    CHECK(std::abs(cm.meanFreePath.x - 0.48f) < 1e-6f, "red light travels 0.48 cm in skin by default");
+    CHECK(std::abs(m.meanFreePath.x - 0.0048f) < 1e-8f, "or 0.0048 m");
+    CHECK(std::abs(mm.meanFreePath.x - 4.8f) < 1e-5f, "or 4.8 mm");
+    CHECK(std::memcmp(&cm, &static_cast<const OpticalParams&>(OpticalParams{}), sizeof(cm)) == 0,
+          "default OpticalParams are the default skin preset");
+
+    // The same physical query in metres gives the same features and the same reference light
+    uint64_t rng = 0x5EEDull;
+    float maxFeatureGap = 0.0f;
+    float maxLightGap = 0.0f;
+    for (uint32_t i = 0u; i < 64u; ++i) {
+        OpticalParams opt{};
+        GeometryParams geom{};
+        Vec3 view{};
+        sampleTrainingQuery(MaterialPreset::Universal, rng, opt, geom, view);
+        CHECK(opt.referenceMfp() > 0.01f && opt.referenceMfp() < 3.0f, "training lengths are in centimetres");
+        OpticalParams optM = opt;
+        optM.meanFreePath = opt.meanFreePath * 0.01f;
+        GeometryParams geomM = geom;
+        geomM.radius = geom.radius * 0.01f;
+        geomM.thickness = geom.thickness * 0.01f;
+        const auto a = packFeatures(LocalSurfaceQuery{opt, describeGeometry(geom), view});
+        const auto b = packFeatures(LocalSurfaceQuery{optM, describeGeometry(geomM), view});
+        for (uint32_t f = 0u; f < kFeatureDim; ++f) {
+            maxFeatureGap = std::max(maxFeatureGap, std::abs(a[f] - b[f]));
+        }
+        const auto ta = estimateRandomWalkTarget(opt, geom, view, 512u, 40ull + i);
+        const auto tb = estimateRandomWalkTarget(optM, geomM, view, 512u, 40ull + i);
+        maxLightGap = std::max(maxLightGap, std::abs(ta.targetFrontRgb[0] - tb.targetFrontRgb[0])
+                                          + std::abs(ta.targetBackRgb[0] - tb.targetBackRgb[0]));
+    }
+    std::printf("  centimetres vs metres: features differ by %.2e, reference light by %.4f\n", maxFeatureGap, maxLightGap);
+    CHECK(maxFeatureGap < 1e-5f, "features do not depend on the unit");
+    CHECK(maxLightGap < 0.1f, "reference light does not depend on the unit (512 walks)");
+
+    // The file records the unit of its reference material; files written before did not and use metres
+    const auto model = BssrdfModel::create(ModelPreset::Tiny, MaterialPreset::HumanSkin, 3ull).value();
+    CHECK(model.metadata().unitsPerMeter == kDefaultUnitsPerMeter, "a new model records centimetres");
+    auto bytes = serializeModel(model).value();
+    CHECK(deserializeModel(bytes).value().metadata().unitsPerMeter == kCentimeterUnits, "the unit survives a round trip");
+    auto withUnit = [&](float unit) {
+        auto file = bytes;
+        CybssrdfFileHeader hdr{};
+        std::memcpy(&hdr, file.data(), sizeof(hdr));
+        std::memcpy(file.data() + sizeof(hdr) + offsetof(CybssrdfMetadata, unitsPerMeter), &unit, sizeof(unit));
+        hdr.payloadCrc32 = cynnl::crc32(std::span<const uint8_t>(file).subspan(sizeof(hdr)));
+        hdr.headerCrc32 = cynnl::crc32(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&hdr), 44u));
+        std::memcpy(file.data(), &hdr, sizeof(hdr));
+        return deserializeModel(file);
+    };
+    const auto old = withUnit(0.0f);
+    CHECK(old.ok() && old.value().metadata().unitsPerMeter == kMeterUnits, "a file without a unit is in metres");
+    CHECK(!withUnit(-1.0f).ok(), "a negative unit is refused");
 }
 
 // Networks the inline shaders cannot evaluate (fixed 48-wide arrays, plain 16-float input) must be refused
@@ -208,7 +271,7 @@ void testLobePdfIntegral() {
     }
 
     // World-space PDF scaling invariance check
-    const float dRef = 0.0048f;
+    const float dRef = 0.48f;
     double integralWorld = 0.0;
     const float stepW = step * dRef;
     for (int iy = 0; iy < N; ++iy) {
@@ -702,7 +765,7 @@ void testCpuBakingConvergence() {
 
         cybssrdf::GeometryParams gThin{};
         gThin.shape = static_cast<uint32_t>(cybssrdf::GeometryShape::ThinWedge);
-        gThin.thickness = 0.0015f;
+        gThin.thickness = 0.15f; // 1.5 mm
         gThin.wedgeSlope = 0.15f;
         cybssrdf::LocalSurfaceQuery qThin{skin, cybssrdf::describeGeometry(gThin), {0.0f, 0.0f, 1.0f}};
 
@@ -731,6 +794,7 @@ int main(int argc, char** argv) {
     const TestGroup groups[] = {
         {"serializer", testSerializerCrc32},
         {"networks", testUnsupportedNetworksRefused},
+        {"units", testLengthUnits},
         {"lobes", testLobePdfIntegral},
         {"loss", testLossGradientFiniteDiff},
         {"furnace", testWhiteFurnaceEnergyConservation},

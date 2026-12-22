@@ -225,13 +225,13 @@ void sampleTrainingQuery(MaterialPreset material,
                 outOptical.diffuseAlbedo[c] = std::clamp(
                     outOptical.diffuseAlbedo[c] * randRange(rngState, 0.85f, 1.15f), 0.05f, 0.97f);
                 outOptical.meanFreePath[c] = std::max(
-                    1e-4f, outOptical.meanFreePath[c] * std::exp(randRange(rngState, -0.35f, 0.35f)));
+                    1e-2f, outOptical.meanFreePath[c] * std::exp(randRange(rngState, -0.35f, 0.35f)));
             }
             outOptical.anisotropy = std::clamp(outOptical.anisotropy + randRange(rngState, -0.15f, 0.15f), -0.5f, 0.90f);
             outOptical.ior = std::clamp(outOptical.ior + randRange(rngState, -0.06f, 0.06f), 1.1f, 1.75f);
         } else {
-            // Broad physical domain
-            const float baseMfp = std::exp(randRange(rngState, std::log(0.001f), std::log(0.020f)));
+            // Broad physical domain: 1 mm to 2 cm
+            const float baseMfp = std::exp(randRange(rngState, std::log(0.10f), std::log(2.0f)));
             for (uint32_t c = 0u; c < 3u; ++c) {
                 outOptical.diffuseAlbedo[c] = randRange(rngState, 0.10f, 0.96f);
                 outOptical.meanFreePath[c] = baseMfp * randRange(rngState, 0.15f, 1.0f);

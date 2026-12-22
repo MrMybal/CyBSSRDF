@@ -28,8 +28,9 @@ struct CybssrdfMetadata {
     float finalFrontRelL2 = 0.0f;
     float finalBackRelL2 = 0.0f;
 
-    OpticalParams referenceMaterial{};
-    uint32_t reserved[4] = {};
+    OpticalParams referenceMaterial{};            // information only, not used by the evaluation
+    float unitsPerMeter = kDefaultUnitsPerMeter;  // unit of referenceMaterial; 0 in older files, read as metres
+    uint32_t reserved[3] = {};
 };
 static_assert(sizeof(CybssrdfMetadata) == 96, "CybssrdfMetadata must be 96 bytes");
 

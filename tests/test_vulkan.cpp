@@ -401,8 +401,8 @@ void testRandomWalkAndLossGpuParity(cynnl::vk::HeadlessHost& host,
     for (uint32_t i = 0u; i < kCount; ++i) {
         recs[i].optical = skin;
         recs[i].geom.shape = i;
-        recs[i].geom.radius = 0.012f;
-        recs[i].geom.thickness = 0.0020f;
+        recs[i].geom.radius = 1.2f; // cm
+        recs[i].geom.thickness = 0.20f;
         recs[i].geom.wedgeSlope = 0.18f;
         recs[i].viewLocal[0] = 0.1f;
         recs[i].viewLocal[1] = 0.0f;

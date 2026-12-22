@@ -5,7 +5,7 @@ description: Lire un modèle, évaluer une lame mince et passer à la référenc
 section: Intégration
 parent: inputs
 order: 4
-sourceRevision: 1
+sourceRevision: 2
 ---
 
 ## Évaluer une lame de 2 mm {#example}
@@ -29,7 +29,7 @@ int main(int argc, char** argv) {
     if (!session.ok()) return 1;
     LocalSurfaceQuery q{};
     q.optical = getMaterialPreset(MaterialPreset::HumanSkin);
-    q.geom = {0.0f, 0.0f, 0.002f, 0.002f};
+    q.geom = {0.0f, 0.0f, 0.2f, 0.2f}; // centimetres, like the preset
     q.viewLocal = {0.0f, 0.0f, 1.0f};
     auto result = session.value().evalRealTime(q);
     if (!result.ok()) return 1;

@@ -65,6 +65,7 @@ static_assert(sizeof(BssrdfTrainTarget) == 64, "BssrdfTrainTarget must be 64 byt
                                                          const RandomWalkConfig& cfg = {}) noexcept;
 
 // Draws a random calibrated training query (optical + geometry + view) for `material` (or Universal).
+// Its lengths are in centimetres (kDefaultUnitsPerMeter), which the features and targets do not depend on.
 void sampleTrainingQuery(MaterialPreset material,
                          uint64_t& rngState,
                          OpticalParams& outOptical,

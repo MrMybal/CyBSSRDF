@@ -13,7 +13,7 @@
 
 namespace cybssrdf {
 
-// Canonical backlit validation scene shared identically between CPU and GPU (Slang):
+// Canonical backlit validation scene, in metres, shared identically between CPU and GPU (Slang):
 //   Object 0: HumanSkin sphere (left, radius 0.045 m)
 //   Object 1: Thin HumanSkin ear-like wedge / fin (center, thickness 0.0012 m -> 0.011 m, strongly backlit!)
 //   Object 2: CandleWax cylinder (right, radius 0.032 m, height 0.095 m, warm backlit glow!)

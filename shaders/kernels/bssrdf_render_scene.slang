@@ -60,6 +60,7 @@ struct SceneHit {
     CyBssrdfGeometryParams rwGeom;
 };
 
+// This scene is in metres, hence the unit passed to every material preset
 SceneHit traceScene(float3 ro, float3 rd) {
     SceneHit best;
     best.hit = false;
@@ -67,7 +68,7 @@ SceneHit traceScene(float3 ro, float3 rd) {
     best.p = float3(0.0);
     best.n = float3(0.0, 1.0, 0.0);
     best.objId = 255u;
-    best.optical = cybssrdfGetMaterialPreset(CYBSSRDF_MAT_SKIN);
+    best.optical = cybssrdfGetMaterialPreset(CYBSSRDF_MAT_SKIN, CYBSSRDF_METER_UNITS);
     best.rwGeom.shape = CYBSSRDF_SHAPE_SEMI_INFINITE;
     best.rwGeom.radius = 1.0;
     best.rwGeom.thickness = 1e6;
@@ -91,7 +92,7 @@ SceneHit traceScene(float3 ro, float3 rd) {
                 best.p = ro + rd * t;
                 best.n = normalize(best.p - center);
                 best.objId = 0u;
-                best.optical = cybssrdfGetMaterialPreset(CYBSSRDF_MAT_SKIN);
+                best.optical = cybssrdfGetMaterialPreset(CYBSSRDF_MAT_SKIN, CYBSSRDF_METER_UNITS);
                 best.rwGeom.shape = CYBSSRDF_SHAPE_SPHERE;
                 best.rwGeom.radius = r;
                 best.geom = cybssrdfDescribeGeometry(best.rwGeom);
@@ -147,7 +148,7 @@ SceneHit traceScene(float3 ro, float3 rd) {
                 best.p = hp;
                 best.n = enterN;
                 best.objId = 1u;
-                best.optical = cybssrdfGetMaterialPreset(CYBSSRDF_MAT_SKIN);
+                best.optical = cybssrdfGetMaterialPreset(CYBSSRDF_MAT_SKIN, CYBSSRDF_METER_UNITS);
                 float localThick = max(0.0010, 0.0012 + slope * (hp.x - xMin));
                 best.rwGeom.shape = CYBSSRDF_SHAPE_THIN_WEDGE;
                 best.rwGeom.thickness = localThick;
@@ -179,7 +180,7 @@ SceneHit traceScene(float3 ro, float3 rd) {
                         best.p = hp;
                         best.n = normalize(float3(hp.x - cx, 0.0, hp.z));
                         best.objId = 2u;
-                        best.optical = cybssrdfGetMaterialPreset(CYBSSRDF_MAT_WAX);
+                        best.optical = cybssrdfGetMaterialPreset(CYBSSRDF_MAT_WAX, CYBSSRDF_METER_UNITS);
                         best.rwGeom.shape = CYBSSRDF_SHAPE_CYLINDER;
                         best.rwGeom.radius = r;
                         best.geom = cybssrdfDescribeGeometry(best.rwGeom);
@@ -198,7 +199,7 @@ SceneHit traceScene(float3 ro, float3 rd) {
                     best.p = hp;
                     best.n = float3(0.0, 1.0, 0.0);
                     best.objId = 2u;
-                    best.optical = cybssrdfGetMaterialPreset(CYBSSRDF_MAT_WAX);
+                    best.optical = cybssrdfGetMaterialPreset(CYBSSRDF_MAT_WAX, CYBSSRDF_METER_UNITS);
                     best.rwGeom.shape = CYBSSRDF_SHAPE_THIN_SLAB;
                     best.rwGeom.thickness = 0.025;
                     best.geom = cybssrdfDescribeGeometry(best.rwGeom);
@@ -218,7 +219,7 @@ SceneHit traceScene(float3 ro, float3 rd) {
                 best.p = hp;
                 best.n = float3(0.0, 1.0, 0.0);
                 best.objId = 3u;
-                best.optical = cybssrdfGetMaterialPreset(CYBSSRDF_MAT_MARBLE);
+                best.optical = cybssrdfGetMaterialPreset(CYBSSRDF_MAT_MARBLE, CYBSSRDF_METER_UNITS);
                 best.rwGeom.shape = CYBSSRDF_SHAPE_SEMI_INFINITE;
                 best.geom = cybssrdfDescribeGeometry(best.rwGeom);
             }

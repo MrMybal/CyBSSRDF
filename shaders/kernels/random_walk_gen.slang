@@ -61,14 +61,15 @@ void sampleTrainingQueryGpu(uint material, inout uint rng,
                 opt.diffuseAlbedo.x = clamp(opt.diffuseAlbedo.x * randRange(rng, 0.90, 1.10), 0.05, 0.97);
                 opt.diffuseAlbedo.y = clamp(opt.diffuseAlbedo.y * randRange(rng, 0.90, 1.10), 0.05, 0.97);
                 opt.diffuseAlbedo.z = clamp(opt.diffuseAlbedo.z * randRange(rng, 0.90, 1.10), 0.05, 0.97);
-                opt.meanFreePath.x = max(1e-4, opt.meanFreePath.x * exp(randRange(rng, -0.25, 0.25)));
-                opt.meanFreePath.y = max(1e-4, opt.meanFreePath.y * exp(randRange(rng, -0.25, 0.25)));
-                opt.meanFreePath.z = max(1e-4, opt.meanFreePath.z * exp(randRange(rng, -0.25, 0.25)));
+                opt.meanFreePath.x = max(1e-2, opt.meanFreePath.x * exp(randRange(rng, -0.25, 0.25)));
+                opt.meanFreePath.y = max(1e-2, opt.meanFreePath.y * exp(randRange(rng, -0.25, 0.25)));
+                opt.meanFreePath.z = max(1e-2, opt.meanFreePath.z * exp(randRange(rng, -0.25, 0.25)));
                 opt.anisotropy = clamp(opt.anisotropy + randRange(rng, -0.10, 0.10), -0.5, 0.90);
                 opt.ior = clamp(opt.ior + randRange(rng, -0.05, 0.05), 1.1, 1.75);
             }
         } else {
-            float baseMfp = exp(randRange(rng, log(0.001), log(0.020)));
+            // 1 mm to 2 cm, in centimetres like the presets
+            float baseMfp = exp(randRange(rng, log(0.10), log(2.0)));
             opt.diffuseAlbedo = float3(
                 randRange(rng, 0.10, 0.96),
                 randRange(rng, 0.10, 0.96),

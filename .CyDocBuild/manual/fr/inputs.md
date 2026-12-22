@@ -4,7 +4,7 @@ title: Relier une surface au moteur de rendu
 description: Fixer les unités physiques et choisir entre filtrage et échantillonnage de trajets.
 section: Intégration
 order: 3
-sourceRevision: 1
+sourceRevision: 2
 ---
 
 ## Décrire le point de sortie {#query}
@@ -13,13 +13,13 @@ Incluez `<cybssrdf/core/features.hpp>`. Construisez une `LocalSurfaceQuery` au p
 
 | Champ | Convention |
 | --- | --- |
-| `optical` | Albédo diffus RVB, anisotropie, libre parcours moyen RVB et indice de réfraction. Les préréglages utilisent le mètre. |
+| `optical` | Albédo diffus RVB, anisotropie, libre parcours moyen RVB et indice de réfraction. Les préréglages utilisent le centimètre, sauf si vous demandez une autre unité. |
 | `geom.kappa1`, `geom.kappa2` | Courbures principales signées le long de la tangente et de la bitangente, en inverse d’une longueur. Une sphère utilise +1/r. |
 | `geom.thickness` | Distance à la face opposée selon la normale dirigée vers l’intérieur |
 | `geom.thicknessAvg` | Distance moyenne dans un cône étroit autour de cette direction |
 | `viewLocal` | Direction sortante unitaire dans l’ordre tangente, bitangente, normale |
 
-Pour une lame de 2 mm, utilisez `0.002` avec le préréglage de peau. Si votre moteur fonctionne en centimètres, convertissez longueurs et courbures. Appelez `packFeatures(q)` pour obtenir les 16 flottants de [l’inférence GPU](doc:vulkan#session). La longueur de référence est le plus grand libre parcours moyen des trois canaux.
+Toutes les longueurs d’une requête partagent une même unité et les courbures utilisent son inverse. Les résultats ne dépendent pas de ce choix, mais un préréglage dans une unité et une épaisseur dans une autre multiplient le rayon de diffusion par leur rapport. Les préréglages sont en **centimètres** par défaut : une lame de 2 mm vaut `0.2`. Si votre moteur fonctionne en mètres, demandez le préréglage en mètres avec `getMaterialPreset(preset, kMeterUnits)`, ou `cybssrdfGetMaterialPreset(preset, CYBSSRDF_METER_UNITS)` dans Slang. Toute autre unité se donne par le nombre d’unités dans un mètre. Appelez `packFeatures(q)` pour obtenir les 16 flottants de [l’inférence GPU](doc:vulkan#session). La longueur de référence est le plus grand libre parcours moyen des trois canaux.
 
 ## Filtrer l’éclairage en temps réel {#filter}
 

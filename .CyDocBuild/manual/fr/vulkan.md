@@ -5,7 +5,7 @@ description: Transférer les poids, sélectionner le mode d’inférence et four
 section: Intégration
 parent: inputs
 order: 5
-sourceRevision: 1
+sourceRevision: 2
 ---
 
 ## Préparer une session {#session}
@@ -30,7 +30,7 @@ CyBssrdfRealTimeResult shadeSkin(
     CynnlInlineEvalDesc desc, CynnlInlineAddresses net,
     CyBssrdfSurfaceQuery q)
 {
-    q.optical = cybssrdfGetMaterialPreset(CYBSSRDF_MAT_SKIN);
+    q.optical = cybssrdfGetMaterialPreset(CYBSSRDF_MAT_SKIN); // centimetres
     CyBssrdfDecodedParams dec = cybssrdfEvalInline(
         desc, 0u, net, q, cybssrdfDefaultDecodeConstants());
     return cybssrdfEvalRealTime(dec, cybssrdfReferenceMfp(q.optical));

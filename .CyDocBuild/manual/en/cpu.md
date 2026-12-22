@@ -5,7 +5,7 @@ description: Read a model, evaluate a thin slab and switch to the analytical bas
 section: Integration
 parent: inputs
 order: 4
-revision: 1
+revision: 2
 ---
 
 ## Evaluate a 2 mm slab {#example}
@@ -29,7 +29,7 @@ int main(int argc, char** argv) {
     if (!session.ok()) return 1;
     LocalSurfaceQuery q{};
     q.optical = getMaterialPreset(MaterialPreset::HumanSkin);
-    q.geom = {0.0f, 0.0f, 0.002f, 0.002f};
+    q.geom = {0.0f, 0.0f, 0.2f, 0.2f}; // centimetres, like the preset
     q.viewLocal = {0.0f, 0.0f, 1.0f};
     auto result = session.value().evalRealTime(q);
     if (!result.ok()) return 1;

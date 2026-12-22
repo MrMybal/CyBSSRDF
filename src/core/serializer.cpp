@@ -6,6 +6,7 @@
 #include "cynnl/core/serializer.hpp"
 
 #include <bit>
+#include <cmath>
 #include <cstring>
 #include <fstream>
 
@@ -127,6 +128,12 @@ Result<BssrdfModel> deserializeModel(std::span<const uint8_t> bytes) {
 
     CybssrdfMetadata meta{};
     std::memcpy(&meta, payload.data(), sizeof(CybssrdfMetadata));
+    if (meta.unitsPerMeter == 0.0f) {
+        meta.unitsPerMeter = kMeterUnits; // written before the unit was recorded
+    }
+    if (!std::isfinite(meta.unitsPerMeter) || meta.unitsPerMeter < 0.0f) {
+        return Status::error(StatusCode::InvalidFormat, "deserializeModel: invalid length unit");
+    }
 
     const auto cynnlSpan = payload.subspan(sizeof(CybssrdfMetadata), hdr.cynnlBlobSize);
     auto netRes = cynnl::deserializeNetwork(cynnlSpan);

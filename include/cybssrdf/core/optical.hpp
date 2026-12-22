@@ -10,6 +10,14 @@
 
 namespace cybssrdf {
 
+// Lengths. All the lengths of a query (mean free paths, thicknesses, radii) share one unit and curvatures use
+// its inverse. Results do not depend on the choice, but mixing two units scales the scattering radius by their
+// ratio: a preset must be asked for in the unit of the scene. A unit is given as its number in one metre.
+inline constexpr float kMeterUnits = 1.0f;
+inline constexpr float kCentimeterUnits = 100.0f;
+inline constexpr float kMillimeterUnits = 1000.0f;
+inline constexpr float kDefaultUnitsPerMeter = kCentimeterUnits;
+
 enum class MaterialPreset : uint32_t {
     HumanSkin = 0,
     CandleWax = 1,
@@ -37,7 +45,7 @@ enum class MaterialPreset : uint32_t {
 struct OpticalParams {
     Vec3 diffuseAlbedo{0.83f, 0.56f, 0.44f};     // rho_rgb in (0, 1)^3
     float anisotropy = 0.80f;                    // Henyey-Greenstein g in (-0.95, 0.95)
-    Vec3 meanFreePath{0.0048f, 0.0017f, 0.0008f}; // l_mfp,rgb in scene units (meters)
+    Vec3 meanFreePath{0.48f, 0.17f, 0.08f};      // l_mfp,rgb in scene units (skin in centimetres by default)
     float ior = 1.40f;                           // index of refraction eta in [1.0, 2.0]
 
     [[nodiscard]] float referenceMfp() const noexcept {
@@ -46,7 +54,9 @@ struct OpticalParams {
 };
 static_assert(sizeof(OpticalParams) == 32, "OpticalParams must be 32 bytes");
 
-[[nodiscard]] OpticalParams getMaterialPreset(MaterialPreset preset) noexcept;
+// Mean free paths in scene units: centimetres by default, otherwise pass the number of units in one metre.
+[[nodiscard]] OpticalParams getMaterialPreset(MaterialPreset preset,
+                                              float unitsPerMeter = kDefaultUnitsPerMeter) noexcept;
 [[nodiscard]] Status validateOpticalParams(const OpticalParams& p);
 
 // Chiang et al. 2016 ("Practical and Controllable Subsurface Scattering for Production Path Tracing")
