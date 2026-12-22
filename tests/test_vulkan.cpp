@@ -63,6 +63,13 @@ void testSpirvLibraryAndExternalContext(cynnl::vk::HeadlessHost& host,
     sinfo.shaderSource = &spirvLib;
     auto sessRes = cybssrdf::vk::VkBssrdfSession::create(host.externalContext(), mRes.value(), sinfo);
     CHECK(sessRes.ok(), "VkBssrdfSession::create(ExternalVkContext + SpirvLibrary) succeeded");
+
+    // model.network() is writable: a session must still refuse a network its inline shaders would overrun
+    cynnl::NetworkConfig wide = cybssrdf::makePresetNetworkConfig(cybssrdf::ModelPreset::Balanced);
+    wide.mlp.hiddenWidth = 64u;
+    mRes.value().network() = cynnl::CpuNetwork::create(wide).value();
+    auto wideRes = cybssrdf::vk::VkBssrdfSession::create(host.externalContext(), mRes.value(), sinfo);
+    CHECK(!wideRes.ok(), "VkBssrdfSession::create refuses a 64-wide network");
 }
 
 // 2. Test CPU vs GPU parity across FP16, DP4a, CoopMat, CoopVec (batch AND cynnlEvalInline BDA + buffers)

@@ -16,6 +16,7 @@
 
 #include "cynnl/core/executor.hpp"
 #include "cynnl/core/host_allocator.hpp"
+#include "cynnl/core/serializer.hpp"
 #include "cynnl/core/thread_pool.hpp"
 
 #include <array>
@@ -23,7 +24,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -113,6 +116,55 @@ void testSerializerCrc32() {
     CHECK(fileLoaded.ok(), "loadModelFromFile succeeded");
     std::error_code ec;
     std::filesystem::remove(tmpFile, ec);
+}
+
+// Networks the inline shaders cannot evaluate (fixed 48-wide arrays, plain 16-float input) must be refused
+void testUnsupportedNetworksRefused() {
+    std::printf("[TEST] Networks the shaders cannot evaluate are refused...\n");
+    using namespace cybssrdf;
+    struct Case {
+        const char* name;
+        cynnl::NetworkConfig cfg;
+        bool accepted;
+    };
+    std::vector<Case> cases;
+    for (const uint32_t width : {16u, 32u, 48u, 64u, 80u, 128u}) {
+        cynnl::NetworkConfig cfg = makePresetNetworkConfig(ModelPreset::Balanced);
+        cfg.mlp.hiddenWidth = width;
+        cases.push_back({"hidden width", cfg, width <= 48u});
+    }
+    {
+        cynnl::NetworkConfig cfg = makePresetNetworkConfig(ModelPreset::Balanced);
+        cfg.encoding = cynnl::EncodingConfig::makeFrequency(kFeatureDim, 1u, true);
+        cases.push_back({"frequency encoding", cfg, false});
+    }
+
+    // A valid file whose network is swapped for each case below
+    const auto good = BssrdfModel::create(ModelPreset::Balanced, MaterialPreset::HumanSkin, 5ull).value();
+    const auto goodBytes = serializeModel(good).value();
+    for (const Case& c : cases) {
+        auto net = cynnl::CpuNetwork::create(c.cfg);
+        CHECK(net.ok(), "CyNNL accepts the network");
+        if (!net.ok()) continue;
+        const auto blob = cynnl::serializeNetwork(net.value()).value();
+
+        const auto made = BssrdfModel::fromNetwork(std::move(net.value()), ModelPreset::Custom,
+                                                   MaterialPreset::HumanSkin, CybssrdfMetadata{});
+        std::printf("  %s, width %u: fromNetwork %s\n", c.name, c.cfg.mlp.hiddenWidth, made.ok() ? "accepts" : "refuses");
+        CHECK(made.ok() == c.accepted, "fromNetwork accepts only what the shaders evaluate");
+
+        CybssrdfFileHeader hdr{};
+        std::memcpy(&hdr, goodBytes.data(), sizeof(hdr));
+        std::vector<uint8_t> file(goodBytes.begin(), goodBytes.begin() + sizeof(hdr) + sizeof(CybssrdfMetadata));
+        file.insert(file.end(), blob.begin(), blob.end());
+        hdr.cynnlBlobSize = static_cast<uint32_t>(blob.size());
+        hdr.totalFileSize = file.size();
+        hdr.payloadCrc32 = cynnl::crc32(std::span<const uint8_t>(file).subspan(sizeof(hdr)));
+        hdr.headerCrc32 = cynnl::crc32(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&hdr), 44u));
+        std::memcpy(file.data(), &hdr, sizeof(hdr));
+        const auto loaded = deserializeModel(file);
+        CHECK(loaded.ok() == c.accepted, "deserializeModel accepts only what the shaders evaluate");
+    }
 }
 
 // 2. Test spatial mixture PDF integral == 1.0 +/- 1e-3 (2D quadrature + world Jacobian + Burley integral)
@@ -678,6 +730,7 @@ int main(int argc, char** argv) {
     };
     const TestGroup groups[] = {
         {"serializer", testSerializerCrc32},
+        {"networks", testUnsupportedNetworksRefused},
         {"lobes", testLobePdfIntegral},
         {"loss", testLossGradientFiniteDiff},
         {"furnace", testWhiteFurnaceEnergyConservation},

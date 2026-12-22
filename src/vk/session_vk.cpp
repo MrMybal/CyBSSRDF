@@ -63,6 +63,10 @@ Result<VkBssrdfSession> VkBssrdfSession::create(const cynnl::vk::VkContext& ctx,
     if (!model.valid()) {
         return Status::error(StatusCode::InvalidArgument, "VkBssrdfSession: invalid BssrdfModel");
     }
+    // Checked again here: BssrdfModel::network() lets the caller replace the network
+    if (auto st = validateBssrdfNetwork(model.network().config()); !st.ok()) {
+        return st;
+    }
 
     const auto& caps = ctx.capabilities();
     const bool canBda = info.enableInlineBda && caps.supportsBufferDeviceAddress && caps.supportsInt64;

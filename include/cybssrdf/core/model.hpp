@@ -40,6 +40,11 @@ static_assert(sizeof(CybssrdfMetadata) == 96, "CybssrdfMetadata must be 96 bytes
                                                            uint64_t seed = 42ull,
                                                            float learningRate = 3e-3f) noexcept;
 
+// Accepts the networks every backend can evaluate: Identity encoding of the 16 features, hidden width 16, 32
+// or 48, 16 outputs. The inline Slang evaluator works in 48-wide arrays and would write past them otherwise.
+// BssrdfModel::fromNetwork, deserializeModel and vk::VkBssrdfSession::create apply it.
+[[nodiscard]] Status validateBssrdfNetwork(const cynnl::NetworkConfig& cfg);
+
 // Owns a trained (or freshly initialized) CyBSSRDF neural model + metadata.
 class BssrdfModel {
 public:
