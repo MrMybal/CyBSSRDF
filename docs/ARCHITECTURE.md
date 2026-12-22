@@ -109,5 +109,5 @@ Transport physics:
 
 Little-endian, 64-byte header + 96-byte metadata + embedded `.cynnl` payload:
 - `CybssrdfFileHeader` (64 bytes): magic `"CYBSSRDF"`, `formatVersion = 1`, `flags`, `preset`, `materialKind`, `metadataSize`, `cynnlBlobSize`, `totalFileSize`, `payloadCrc32` (IEEE 802.3 over metadata + `.cynnl` blob), `headerCrc32` (over bytes `[0..44)`), `reserved[16] == 0`.
-- `CybssrdfMetadata` (96 bytes): dimensions, decode constants, training metrics, reference `OpticalParams`.
+- `CybssrdfMetadata` (96 bytes): dimensions, decode constants, training metrics, reference `OpticalParams`, and their length unit `unitsPerMeter` (0 in older files, read as metres).
 - Embedded `.cynnl` byte stream produced by `cynnl::serializeNetwork()`.

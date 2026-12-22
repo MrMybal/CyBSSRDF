@@ -4,7 +4,7 @@ title: Comparer les rendus
 description: Interpréter la scène à contre-jour, les temps de calcul et la carte d’erreur.
 section: Analyse
 order: 6
-sourceRevision: 1
+sourceRevision: 2
 ---
 
 ## Reproduire la comparaison {#run}
@@ -19,7 +19,7 @@ Par défaut, le banc entraîne les réseaux Universal sur 600 étapes. `--spp 4`
 
 ## Marche aléatoire et Balanced {#reference}
 
-Déplacez le séparateur sur la sphère pour comparer la référence plus sombre et bruitée au rendu neuronal plus lisse. La référence utilise jusqu’à 16 rebonds et 512 échantillons par pixel. Balanced échantillonne les trajets à raison de 32 échantillons par pixel. La teinte de l’ombre sur la sphère diffère même si les deux méthodes transmettent la lumière à travers la lame.
+Déplacez le séparateur sur la sphère pour comparer la référence au rendu neuronal. La référence suit chaque marche jusqu’à sa sortie du matériau, avec 512 échantillons par pixel. Balanced échantillonne les trajets à raison de 32 échantillons par pixel. Les plus grands écarts se trouvent sur le bord inférieur de la sphère, plus saturé dans la référence, et sur le bord lointain du sol.
 
 ```image
 {"id":"reference","src":"assets/renders/gt_random_walk.png","compare":"assets/renders/cybssrdf_pt.png","labels":["Marche aléatoire","Balanced · Mode 1"],"alt":"Transport de référence et transport appris sur les mêmes trois objets","controls":"minimal"}

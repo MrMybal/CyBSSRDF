@@ -4,7 +4,7 @@ title: Compare the rendered images
 description: Read the backlit scene, performance numbers and error map together.
 section: Evaluation
 order: 6
-revision: 1
+revision: 2
 ---
 
 ## Reproduce the comparison {#run}
@@ -19,7 +19,7 @@ The benchmark trains Universal networks for 600 steps by default. `--spp 4` sets
 
 ## Random walk and Balanced {#reference}
 
-Move the divider across the sphere to compare the darker, noisier reference with the smoother neural result. The reference uses up to 16 bounces and 512 samples per pixel. Balanced uses path sampling at 32 samples per pixel. The sphere shows a visible difference in shadow colour even when both methods transmit light through the sheet.
+Move the divider across the sphere to compare the reference with the neural result. The reference follows each walk until it leaves the material, with 512 samples per pixel. Balanced uses path sampling at 32 samples per pixel. The largest differences are on the lower edge of the sphere, where the reference is more saturated, and on the far edge of the floor.
 
 ```image
 {"id":"reference","src":"assets/renders/gt_random_walk.png","compare":"assets/renders/cybssrdf_pt.png","labels":["Random walk","Balanced · Mode 1"],"alt":"Reference and learned transport on the same three objects","controls":"minimal"}
