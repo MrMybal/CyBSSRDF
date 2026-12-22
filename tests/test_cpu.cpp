@@ -694,7 +694,7 @@ void testReferenceWalkEnergy() {
                     const float tolerance = exact ? 1e-3f : 4.0f * (m.frontErr[c] + m.backErr[c]) + 1e-3f;
                     CHECK(std::abs(total - 1.0f) <= tolerance, "Fresnel + R + T = 1 without absorption");
                     if (exact) {
-                        CHECK(m.exitRate > 0.9995, "no walk is lost without absorption");
+                        CHECK(m.exitRate > 0.999999, "no walk is lost without absorption");
                     }
                 }
                 std::printf("  ior %.1f %-8s shape %u: Fresnel + R + T = (%.4f, %.4f, %.4f), walks out %.4f\n",
@@ -707,6 +707,71 @@ void testReferenceWalkEnergy() {
 }
 
 // 7. Cyngine conventions test: custom IParallelExecutor & setHostAllocator
+// Multiplying every length by a power of two only shifts float exponents: any difference in the results reveals
+// a constant that carries a unit
+void testScaleInvariance() {
+    std::printf("[TEST] Results at any scale...\n");
+    using namespace cybssrdf;
+    constexpr uint32_t kQueries = 200u;
+    for (const int exponent : {-30, -12, 12, 30}) {
+        const float s = std::ldexp(1.0f, exponent);
+        uint32_t walk = 0u, geometry = 0u, burley = 0u, lobes = 0u;
+        uint64_t rng = 0xB4ull;
+        for (uint32_t i = 0u; i < kQueries; ++i) {
+            OpticalParams opt{};
+            GeometryParams geom{};
+            Vec3 view{};
+            sampleTrainingQuery(MaterialPreset::Universal, rng, opt, geom, view);
+            OpticalParams optS = opt;
+            optS.meanFreePath = opt.meanFreePath * s;
+            GeometryParams geomS = geom;
+            geomS.radius = geom.radius * s;
+            geomS.thickness = geom.thickness * s;
+
+            const BssrdfTrainTarget a = estimateRandomWalkTarget(opt, geom, view, 64u, 900ull + i);
+            const BssrdfTrainTarget b = estimateRandomWalkTarget(optS, geomS, view, 64u, 900ull + i);
+            walk += (std::memcmp(&a, &b, sizeof(a)) != 0) ? 1u : 0u;
+
+            const LocalGeometryDescriptor d = describeGeometry(geom);
+            const LocalGeometryDescriptor dS = describeGeometry(geomS);
+            const float st = (d.thickness == kInfiniteThickness) ? 1.0f : s;
+            geometry += (dS.thickness != d.thickness * st || dS.thicknessAvg != d.thicknessAvg * st
+                         || dS.kappa1 != d.kappa1 / s || dS.kappa2 != d.kappa2 / s) ? 1u : 0u;
+            geometry += (packFeatures(LocalSurfaceQuery{opt, d, view})
+                         != packFeatures(LocalSurfaceQuery{optS, dS, view})) ? 1u : 0u;
+
+            const DecodedBssrdfParams p = evalBurleyFallback(LocalSurfaceQuery{opt, d, view});
+            const DecodedBssrdfParams pS = evalBurleyFallback(LocalSurfaceQuery{optS, dS, view});
+            burley += (std::memcmp(&p, &pS, sizeof(p)) != 0) ? 1u : 0u;
+            const BurleyParams bp = makeBurleyParams(opt);
+            const BurleyParams bpS = makeBurleyParams(optS);
+            for (const float r : {0.0f, 1e-5f, 0.1f, 3.0f}) {
+                const float x = r * opt.referenceMfp();
+                burley += (evalBurleyProfile(x * s, bpS).y != evalBurleyProfile(x, bp).y / (s * s)) ? 1u : 0u;
+            }
+            burley += (sampleBurleyRadius(bpS.d.x, 0.3f) != sampleBurleyRadius(bp.d.x, 0.3f) * s) ? 1u : 0u;
+
+            const float dRef = opt.referenceMfp();
+            const PathTraceSample m = samplePathTraceSurrogate(p, dRef, 0.2f, 0.4f, 0.6f, 0.8f);
+            const PathTraceSample mS = samplePathTraceSurrogate(p, dRef * s, 0.2f, 0.4f, 0.6f, 0.8f);
+            const RealTimeEvalResult e = evalRealTimeMode(p, dRef);
+            const RealTimeEvalResult eS = evalRealTimeMode(p, dRef * s);
+            const Vec2 off = m.tangentOffsetWorld;
+            lobes += (mS.tangentOffsetWorld.x != off.x * s || mS.pdfWorld != m.pdfWorld / (s * s)
+                      || eS.lobe1RadiusWorld.x != e.lobe1RadiusWorld.x * s
+                      || evalMixturePdfWorld(p, off * s, dRef * s) != evalMixturePdfWorld(p, off, dRef) / (s * s)
+                      || evalChromaticTransmittance(p, off * s, dRef * s, false).x
+                             != evalChromaticTransmittance(p, off, dRef, false).x) ? 1u : 0u;
+        }
+        std::printf("  lengths x 2^%-3d: %u queries, differences: walk %u, geometry %u, Burley %u, lobes %u\n",
+                    exponent, kQueries, walk, geometry, burley, lobes);
+        CHECK(walk == 0u, "the reference walk does not depend on the scale");
+        CHECK(geometry == 0u, "geometry descriptors and features follow the scale");
+        CHECK(burley == 0u, "the Burley profile follows the scale");
+        CHECK(lobes == 0u, "lobe evaluation and sampling follow the scale");
+    }
+}
+
 struct CountingExecutor final : public cynnl::IParallelExecutor {
     std::atomic<uint32_t> calls{0u};
     void run(uint32_t taskCount, TaskFn task, void* context) override {
@@ -800,6 +865,7 @@ int main(int argc, char** argv) {
         {"furnace", testWhiteFurnaceEnergyConservation},
         {"walk", testReferenceWalkUnbiased},
         {"energy", testReferenceWalkEnergy},
+        {"scale", testScaleInvariance},
         {"hooks", testCyngineHooks},
         {"bake", testCpuBakingConvergence},
     };

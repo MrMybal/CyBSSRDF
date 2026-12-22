@@ -352,14 +352,16 @@ void mainRenderRandomWalk(uint3 tid : SV_DispatchThreadID) {
     float3 specRad = evalBackground(reflDir) * fSpec;
 
     float dRef = cybssrdfReferenceMfp(hit.optical);
-    float3 sigmaT = float3(1.0) / max(hit.optical.meanFreePath, float3(1e-6));
+    // Same floor and same coefficients without unit as traceRandomWalkSingle
+    float3 sigmaT = float3(1.0) / max(hit.optical.meanFreePath, float3(1e-3 * dRef));
+    float3 sigmaRel = sigmaT * dRef;
     float3 alpha = cybssrdfDiffuseToSingleScatter(hit.optical.diffuseAlbedo, hit.optical.anisotropy);
     float3 nO = float3(0.0, 0.0, 1.0);
     float3 wo = normalize(float3(viewLocal.x, viewLocal.y, max(viewLocal.z, 1e-4)));
     float t12 = max(0.0, 1.0 - cybssrdfFresnelDielectric(wo.z, hit.optical.ior));
     float3 initDir;
     bool okEntry = cybssrdfRefract(wo, nO, hit.optical.ior, initDir);
-    float epsPush = min(1e-4 * dRef, 0.1 * max(hit.geom.thickness, 1e-5));
+    float epsPush = min(1e-4 * dRef, 0.1 * hit.geom.thickness);
 
     float3 sssRad = float3(0.0);
     uint spp = max(pc.spp, 1u);
@@ -406,11 +408,11 @@ void mainRenderRandomWalk(uint3 tid : SV_DispatchThreadID) {
         } else {
             pos += dir * tScat;
             float3 tr = exp(-sigmaT * tScat);
-            float pdfScat = dot(pCh, sigmaT * tr);
+            float pdfScat = dot(pCh, sigmaRel * tr);
             if (pdfScat <= 1e-12) {
                 ended = true;
             } else {
-                beta = (beta * alpha * sigmaT * tr) / pdfScat;
+                beta = (beta * alpha * sigmaRel * tr) / pdfScat;
                 float u1 = rngNext(rng);
                 float u2 = rngNext(rng);
                 dir = cybssrdfSampleHG(dir, hit.optical.anisotropy, u1, u2);
@@ -519,7 +521,7 @@ void mainRenderBssrdf(uint3 tid : SV_DispatchThreadID) {
     float3 wo = normalize(float3(q.viewLocal.x, q.viewLocal.y, max(q.viewLocal.z, 1e-4)));
     float3 initDir;
     bool okEntry = cybssrdfRefract(wo, nO, hit.optical.ior, initDir);
-    float epsPush = min(1e-4 * dRef, 0.1 * max(hit.geom.thickness, 1e-5));
+    float epsPush = min(1e-4 * dRef, 0.1 * hit.geom.thickness);
 
     float3 backPos = hit.p - hit.n * min(hit.geom.thickness, 0.25);
     float3 backN = -hit.n;

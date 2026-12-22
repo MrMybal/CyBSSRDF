@@ -26,6 +26,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -330,8 +331,41 @@ void testReferenceWalkEnergyGpu(cynnl::vk::HeadlessHost& host, const cybssrdf::v
                     r.optical.ior, r.geom.shape, total, exits);
         CHECK(std::abs(total - 1.0) < 4.0 * err + 1e-3, "Fresnel + R + T = 1 without absorption on the GPU");
         if (r.optical.ior == 1.0f) {
-            CHECK(exits > 0.9995, "the GPU loses no walk without absorption");
+            CHECK(exits > 0.999999, "the GPU loses no walk without absorption");
         }
+    }
+}
+
+// Multiplying every length by a power of two only shifts float exponents, so the GPU walk must not change
+void testReferenceWalkScaleGpu(cynnl::vk::HeadlessHost& host, const cybssrdf::vk::IShaderBinarySource* shaderSrc) {
+    std::printf("[TEST-VK] GPU reference walk at any scale...\n");
+    using namespace cybssrdf;
+    auto rwGen = vk::VkRandomWalkGenerator::create(host.ctx(), shaderSrc).value();
+    constexpr uint32_t kQueries = 1000u;
+    auto run = [&](float s) {
+        std::vector<vk::FixedQueryRecord> recs(kQueries);
+        uint64_t rng = 0xB4ull;
+        for (auto& r : recs) {
+            Vec3 view{};
+            sampleTrainingQuery(MaterialPreset::Universal, rng, r.optical, r.geom, view);
+            r.optical.meanFreePath = r.optical.meanFreePath * s;
+            r.geom.radius *= s;
+            r.geom.thickness *= s;
+            r.viewLocal[0] = view.x;
+            r.viewLocal[1] = view.y;
+            r.viewLocal[2] = view.z;
+        }
+        return estimateOnGpu(host, rwGen, recs, 64u, 77ull);
+    };
+    const auto reference = run(1.0f);
+    for (const int exponent : {-30, -12, 12, 30}) {
+        const auto scaled = run(std::ldexp(1.0f, exponent));
+        uint32_t different = 0u;
+        for (uint32_t i = 0u; i < kQueries; ++i) {
+            different += (std::memcmp(&scaled[i], &reference[i], sizeof(BssrdfTrainTarget)) != 0) ? 1u : 0u;
+        }
+        std::printf("  lengths x 2^%-3d: %u of %u queries differ\n", exponent, different, kQueries);
+        CHECK(different == 0u, "the GPU walk does not depend on the scale");
     }
 }
 
@@ -851,6 +885,7 @@ int main(int argc, char** argv) {
     if (selected("inference")) testCpuGpuParity(host, src);
     if (selected("walk-reference")) testReferenceWalkGpuCpu(host, src);
     if (selected("walk-energy")) testReferenceWalkEnergyGpu(host, src);
+    if (selected("walk-scale")) testReferenceWalkScaleGpu(host, src);
     if (selected("large-batches")) testLargeBatches(host, src);
     if (selected("scene-reference")) testSceneReferenceGpuCpu(host, src);
     if (selected("walk-parity")) testRandomWalkAndLossGpuParity(host, src);

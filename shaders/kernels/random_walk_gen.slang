@@ -153,7 +153,9 @@ void mainRandomWalkGen(uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_Grou
     // Exact volumetric Random-Walk simulation (hero-wavelength spectral MIS + HG + Fresnel/TIR)
     float dRef = cybssrdfReferenceMfp(opt);
     float invDRef = 1.0 / dRef;
-    float3 sigmaT = float3(1.0) / max(opt.meanFreePath, float3(1e-6));
+    // Same floor and same coefficients without unit as traceRandomWalkSingle
+    float3 sigmaT = float3(1.0) / max(opt.meanFreePath, float3(1e-3 * dRef));
+    float3 sigmaRel = sigmaT * dRef;
     float3 alpha = cybssrdfDiffuseToSingleScatter(opt.diffuseAlbedo, opt.anisotropy);
 
     float3 nO = float3(0.0, 0.0, 1.0);
@@ -162,7 +164,7 @@ void mainRandomWalkGen(uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_Grou
     float t12 = max(0.0, 1.0 - f12);
     float3 initDir;
     bool okEntry = cybssrdfRefract(wo, nO, opt.ior, initDir);
-    float epsPush = min(pc.boundaryEps * dRef, 0.1 * max(gd.thickness, 1e-5));
+    float epsPush = min(pc.boundaryEps * dRef, 0.1 * gd.thickness);
 
     uint nWalks = max(pc.walksPerSample, 1u);
     float invWalks = 1.0 / float(nWalks);
@@ -238,11 +240,11 @@ void mainRandomWalkGen(uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_Grou
             // Internal scatter
             pos += dir * tScatter;
             float3 tr = exp(-sigmaT * tScatter);
-            float pdfScat = dot(pCh, sigmaT * tr);
+            float pdfScat = dot(pCh, sigmaRel * tr);
             if (pdfScat <= 1e-12) {
                 ended = true;
             } else {
-                beta = (beta * alpha * sigmaT * tr) / pdfScat;
+                beta = (beta * alpha * sigmaRel * tr) / pdfScat;
                 float u1 = rand01(rng);
                 float u2 = rand01(rng);
                 dir = cybssrdfSampleHG(dir, opt.anisotropy, u1, u2);

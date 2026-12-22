@@ -18,6 +18,10 @@ inline constexpr float kCentimeterUnits = 100.0f;
 inline constexpr float kMillimeterUnits = 1000.0f;
 inline constexpr float kDefaultUnitsPerMeter = kCentimeterUnits;
 
+// Guards divisions by a zero length, in any unit. No other constant of the library is a length, so that results
+// do not depend on the scale of the scene.
+inline constexpr float kMinLength = 1e-18f;
+
 enum class MaterialPreset : uint32_t {
     HumanSkin = 0,
     CandleWax = 1,
@@ -49,7 +53,7 @@ struct OpticalParams {
     float ior = 1.40f;                           // index of refraction eta in [1.0, 2.0]
 
     [[nodiscard]] float referenceMfp() const noexcept {
-        return std::max({meanFreePath.x, meanFreePath.y, meanFreePath.z, 1e-5f});
+        return std::max({meanFreePath.x, meanFreePath.y, meanFreePath.z, kMinLength});
     }
 };
 static_assert(sizeof(OpticalParams) == 32, "OpticalParams must be 32 bytes");

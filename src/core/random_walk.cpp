@@ -36,11 +36,14 @@ RandomWalkPathResult traceRandomWalkSingle(const OpticalParams& optical,
                                            const RandomWalkConfig& cfg) noexcept {
     RandomWalkPathResult res{};
     const float dRef = optical.referenceMfp();
+    // A channel a thousand times shorter than the longest one already behaves like a surface
+    const float minMfp = 1e-3f * dRef;
     const Vec3 sigmaT{
-        1.0f / std::max(optical.meanFreePath.x, 1e-6f),
-        1.0f / std::max(optical.meanFreePath.y, 1e-6f),
-        1.0f / std::max(optical.meanFreePath.z, 1e-6f)
+        1.0f / std::max(optical.meanFreePath.x, minMfp),
+        1.0f / std::max(optical.meanFreePath.y, minMfp),
+        1.0f / std::max(optical.meanFreePath.z, minMfp)
     };
+    const Vec3 sigmaRel = sigmaT * dRef; // same coefficients without unit, for the scattering weights
     const Vec3 alpha = diffuseAlbedoToSingleScatter(optical.diffuseAlbedo, optical.anisotropy);
 
     const Vec3 nO{0.0f, 0.0f, 1.0f};
@@ -54,7 +57,7 @@ RandomWalkPathResult traceRandomWalkSingle(const OpticalParams& optical,
     }
 
     const LocalGeometryDescriptor gd = describeGeometry(geom);
-    const float epsPush = std::min(cfg.boundaryEpsilon * dRef, 0.1f * std::max(gd.thickness, 1e-5f));
+    const float epsPush = std::min(cfg.boundaryEpsilon * dRef, 0.1f * gd.thickness);
     Vec3 pos{0.0f, 0.0f, -epsPush};
     Vec3 beta{t12, t12, t12};
 
@@ -114,13 +117,13 @@ RandomWalkPathResult traceRandomWalkSingle(const OpticalParams& optical,
             std::exp(-sigmaT.y * tScatter),
             std::exp(-sigmaT.z * tScatter)
         };
-        const float pdfScat = pCh.x * sigmaT.x * tr.x
-                            + pCh.y * sigmaT.y * tr.y
-                            + pCh.z * sigmaT.z * tr.z;
+        const float pdfScat = pCh.x * sigmaRel.x * tr.x
+                            + pCh.y * sigmaRel.y * tr.y
+                            + pCh.z * sigmaRel.z * tr.z;
         if (pdfScat <= 1e-12f) {
             return res;
         }
-        beta = (beta * alpha * sigmaT * tr) / pdfScat;
+        beta = (beta * alpha * sigmaRel * tr) / pdfScat;
 
         const float u1 = rand01(rngState);
         const float u2 = rand01(rngState);
