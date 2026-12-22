@@ -79,7 +79,11 @@ public:
                             uint32_t sampleCount);
 
     // Inline inference via cynnlEvalInline using CynnlInlineAddresses (BDA) or CynnlInlineBuffers.
-    // When `useCoopVec` is true and supported, dispatches the CoopVec SPIR-V variant; else FP16.
+    // When `preferCoopVec` is true and supported, dispatches the CoopVec SPIR-V variant; else FP16.
+    // `outputDecoded` writes, for each sample, 16 floats that hold every decoded parameter:
+    //   lobe0 weight, sigmaX, sigmaY, deltaX | far fraction green, lobe1 sigmaX, sigmaY, deltaX |
+    //   front reflectance RGB | backlit transmittance RGB | far fraction red, blue
+    // The weight of lobe1 is 1 - that of lobe0.
     Status recordEvalInline(VkCommandBuffer cmd,
                             cynnl::vk::BufferSlice inFeatures,
                             cynnl::vk::BufferSlice outBuffer,

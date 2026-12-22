@@ -16,7 +16,7 @@ Include `<cybssrdf/vk/session_vk.hpp>` and link `cybssrdf::vk`. The host owns th
 2. Reserve `uploadStagingBytes()` in a caller-owned `StagingRange` and call `recordUploadWeights`. Submit the commands and keep the staging memory intact until the upload completes. Tools can call `uploadWeightsSync` with a queue and command pool.
 3. Pack [16 floats per query](doc:inputs#query). Supply input and output buffer slices and the sample count to `recordInferBatch`. Allocate 16 output floats per sample. Synchronize before consuming the results. Check `activeInferBackend()`, which depends on the device and network shape.
 
-Batch inference can use FP16, DP4a, cooperative matrices or cooperative vectors. `recordEvalInline` can use buffer device addresses (BDA) or buffer bindings. Leave `outputDecoded` false to preserve all raw outputs for a later decode. The compact decoded layout omits the green far-lobe fraction.
+Batch inference can use FP16, DP4a, cooperative matrices or cooperative vectors. `recordEvalInline` can use buffer device addresses (BDA) or buffer bindings. Leave `outputDecoded` false to preserve all raw outputs for a later decode. Set it to true to receive the decoded parameters, in the order given beside `recordEvalInline` in `session_vk.hpp`. The weight of the second lobe is one minus that of the first.
 
 ## Evaluate inside a shader {#inline}
 

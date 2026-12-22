@@ -16,7 +16,7 @@ import cybssrdf_coopvec;
 struct EvalInlinePC {
     uint sampleCount;
     uint networkId;
-    uint outputDecoded; // 0: raw 16 floats; 1: decoded Mode 2 / Mode 1 summary (16 floats)
+    uint outputDecoded; // 0: raw 16 floats; 1: decoded parameters (16 floats, see VkBssrdfSession::recordEvalInline)
     float piMin; // decode constants of the model
     float sigmaMin;
     float deltaMax;
@@ -88,7 +88,7 @@ void mainEvalInline(uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_GroupTh
         gOut[outBase + 1u]  = dec.lobe0.sigmaX;
         gOut[outBase + 2u]  = dec.lobe0.sigmaY;
         gOut[outBase + 3u]  = dec.lobe0.deltaX;
-        gOut[outBase + 4u]  = dec.lobe1.weight;
+        gOut[outBase + 4u]  = dec.farLobeFraction.y; // lobe1.weight is 1 - lobe0.weight
         gOut[outBase + 5u]  = dec.lobe1.sigmaX;
         gOut[outBase + 6u]  = dec.lobe1.sigmaY;
         gOut[outBase + 7u]  = dec.lobe1.deltaX;

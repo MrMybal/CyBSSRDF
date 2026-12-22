@@ -16,7 +16,7 @@ Incluez `<cybssrdf/vk/session_vk.hpp>` et liez `cybssrdf::vk`. L’application h
 2. Réservez `uploadStagingBytes()` octets dans un `StagingRange` appartenant à l’application et appelez `recordUploadWeights`. Soumettez les commandes et conservez la mémoire de transfert intacte jusqu’à la fin de la copie. Les outils peuvent appeler `uploadWeightsSync` avec une file et un pool de commandes.
 3. Préparez [16 flottants par requête](doc:inputs#query). Fournissez les plages de tampons et le nombre d’échantillons à `recordInferBatch`. Allouez 16 flottants de sortie par échantillon. Synchronisez l’accès avant de lire les résultats. Consultez `activeInferBackend()`, qui dépend du périphérique et de la forme du réseau.
 
-L’inférence par lot prend en charge FP16, DP4a, les matrices et les vecteurs coopératifs. `recordEvalInline` accepte les adresses de tampons sur le périphérique (BDA) ou les liaisons de tampons. Laissez `outputDecoded` à faux pour conserver toutes les sorties brutes avant décodage. Le format décodé compact omet la fraction verte du lobe large.
+L’inférence par lot prend en charge FP16, DP4a, les matrices et les vecteurs coopératifs. `recordEvalInline` accepte les adresses de tampons sur le périphérique (BDA) ou les liaisons de tampons. Laissez `outputDecoded` à faux pour conserver toutes les sorties brutes avant décodage. Passez-le à vrai pour recevoir les paramètres décodés, dans l’ordre indiqué à côté de `recordEvalInline` dans `session_vk.hpp`. Le poids du second lobe vaut un moins celui du premier.
 
 ## Évaluer dans un shader {#inline}
 

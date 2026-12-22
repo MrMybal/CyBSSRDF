@@ -273,7 +273,7 @@ void testDecodeConstantsGpu(cynnl::vk::HeadlessHost& host, const cybssrdf::vk::I
                 const DecodedBssrdfParams& e = expected[i];
                 const std::array<float, kOutputDim> want = {
                     e.lobes[0].weight, e.lobes[0].sigmaX, e.lobes[0].sigmaY, e.lobes[0].deltaX,
-                    e.lobes[1].weight, e.lobes[1].sigmaX, e.lobes[1].sigmaY, e.lobes[1].deltaX,
+                    e.farLobeFraction.y, e.lobes[1].sigmaX, e.lobes[1].sigmaY, e.lobes[1].deltaX,
                     e.frontReflectance.x, e.frontReflectance.y, e.frontReflectance.z,
                     e.backlitTransmittance.x, e.backlitTransmittance.y, e.backlitTransmittance.z,
                     e.farLobeFraction.x, e.farLobeFraction.z};
