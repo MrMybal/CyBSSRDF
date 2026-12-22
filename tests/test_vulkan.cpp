@@ -68,6 +68,21 @@ void testSpirvLibraryAndExternalContext(cynnl::vk::HeadlessHost& host,
     auto sessRes = cybssrdf::vk::VkBssrdfSession::create(host.externalContext(), mRes.value(), sinfo);
     CHECK(sessRes.ok(), "VkBssrdfSession::create(ExternalVkContext + SpirvLibrary) succeeded");
 
+    // The validation scene is of no use to an engine: its programs are only requested, and built, to draw it
+    struct RecordingSource final : cybssrdf::vk::IShaderBinarySource {
+        const cybssrdf::vk::SpirvLibrary& library;
+        mutable uint32_t sceneRequests = 0u;
+        explicit RecordingSource(const cybssrdf::vk::SpirvLibrary& lib) : library(lib) {}
+        std::span<const uint32_t> spirv(std::string_view name) const override {
+            sceneRequests += name.starts_with("render_scene") ? 1u : 0u;
+            return library.spirv(name);
+        }
+    } source{spirvLib};
+    auto lazyInfo = sinfo;
+    lazyInfo.shaderSource = &source;
+    auto lazy = cybssrdf::vk::VkBssrdfSession::create(host.externalContext(), mRes.value(), lazyInfo);
+    CHECK(lazy.ok() && source.sceneRequests == 0u, "a session does not build the pipelines of the validation scene");
+
     // model.network() is writable: a session must still refuse a network its inline shaders would overrun
     cynnl::NetworkConfig wide = cybssrdf::makePresetNetworkConfig(cybssrdf::ModelPreset::Balanced);
     wide.mlp.hiddenWidth = 64u;

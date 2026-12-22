@@ -24,6 +24,7 @@ These changes are in the source tree and not in a numbered version yet. The mode
 - **Infinite thickness (B5).** An infinite `thickness` or `thicknessAvg` gave NaN features, on the CPU and in both Slang modules. It now gives the features of a half-space, as does an infinite radius in `GeometryParams`.
 - **Decode constants of the model on the GPU (B6).** The shaders always decoded with the default `piMin`, `sigmaMin` and `deltaMax`, while the CPU used those of the model file. The Vulkan session now sends the constants of the last uploaded model. Models baked with the defaults, all those of `cybssrdf-bake`, give the same results. New: `VkBssrdfSession::decodeConstants` and `cybssrdfMakeDecodeConstants` in Slang, for shaders that embed the evaluation. The push constants of `eval_inline_*` and `render_scene_*` changed: rebuild external SPIR-V together with the library.
 - **Decoded output layout.** With `outputDecoded=true`, `recordEvalInline` now writes the green far-lobe fraction at index 4. It was missing. That slot held the weight of the second lobe, which is one minus the value at index 0: **code that reads index 4 must be updated**.
+- **Lighter Vulkan sessions.** The pipelines of the validation scene are built on the first `recordRenderScene` call instead of with every session. An application that does not draw this scene no longer needs the `render_scene_*` SPIR-V files. Keep `shaderSource` alive as long as the session, as before.
 
 ## Limits to consider
 

@@ -103,6 +103,11 @@ public:
                              bool preferCoopVec = true);
 
 private:
+    // Builds a pipeline on first use
+    Status ensureKernel(cynnl::vk::ComputeKernel& slot,
+                        const char* programName,
+                        uint32_t storageBufferCount,
+                        uint32_t pushConstantBytes);
     bool ensureCoopVecKernel(cynnl::vk::ComputeKernel& slot,
                              const char* programName,
                              uint32_t storageBufferCount,
