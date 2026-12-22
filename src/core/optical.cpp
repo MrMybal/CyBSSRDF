@@ -96,6 +96,9 @@ Status validateOpticalParams(const OpticalParams& p) {
 }
 
 float diffuseAlbedoToSingleScatter(float rho, float g) noexcept {
+    if (rho >= 1.0f) {
+        return 1.0f; // no absorption at all; the fit below ends at 0.9989
+    }
     const float r = std::clamp(rho, 0.001f, 0.999f);
     // Chiang et al. 2016 isotropic mapping
     const float alphaIso = std::clamp(

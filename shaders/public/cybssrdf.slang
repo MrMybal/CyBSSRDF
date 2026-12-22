@@ -213,6 +213,9 @@ public CyBssrdfOpticalParams cybssrdfGetMaterialPreset(uint preset) {
 }
 
 public float cybssrdfDiffuseToSingleScatterCh(float rho, float g) {
+    if (rho >= 1.0) {
+        return 1.0; // no absorption at all; the fit below ends at 0.9989
+    }
     float r = clamp(rho, 0.001, 0.999);
     float alphaIso = clamp(1.0 - exp(-5.09406 * r + 2.61188 * r * r - 4.31805 * r * r * r), 0.001, 0.9995);
     float gc = clamp(g, -0.95, 0.95);

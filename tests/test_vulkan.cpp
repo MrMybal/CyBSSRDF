@@ -286,6 +286,46 @@ void testReferenceWalkGpuCpu(cynnl::vk::HeadlessHost& host, const cybssrdf::vk::
     }
 }
 
+// Without absorption (albedo 1), all the light that enters must come out of the GPU walk too
+void testReferenceWalkEnergyGpu(cynnl::vk::HeadlessHost& host, const cybssrdf::vk::IShaderBinarySource* shaderSrc) {
+    std::printf("[TEST-VK] GPU reference walk energy without absorption...\n");
+    using namespace cybssrdf;
+    auto rwGen = vk::VkRandomWalkGenerator::create(host.ctx(), shaderSrc).value();
+    constexpr uint32_t kRecords = 128u;
+    std::vector<vk::FixedQueryRecord> recs;
+    for (const float ior : {1.0f, 1.4f}) {
+        for (const GeometryShape shape : {GeometryShape::ThinSlab, GeometryShape::Sphere, GeometryShape::Cylinder}) {
+            vk::FixedQueryRecord r{};
+            r.optical.diffuseAlbedo = {1.0f, 1.0f, 1.0f};
+            r.optical.meanFreePath = {0.005f, 0.005f, 0.005f};
+            r.optical.anisotropy = 0.5f;
+            r.optical.ior = ior;
+            r.geom.shape = static_cast<uint32_t>(shape);
+            r.geom.thickness = 0.020f;
+            r.geom.radius = 0.015f;
+            recs.insert(recs.end(), kRecords, r);
+        }
+    }
+    const std::vector<BssrdfTrainTarget> tgts = estimateOnGpu(host, rwGen, recs, 256u, 77ull);
+    for (size_t k = 0u; k < recs.size() / kRecords; ++k) {
+        const vk::FixedQueryRecord& r = recs[k * kRecords];
+        double total = 0.0, squares = 0.0, exits = 0.0;
+        for (size_t i = k * kRecords; i < (k + 1u) * kRecords; ++i) {
+            const double x = fresnelDielectric(1.0f, r.optical.ior) + tgts[i].targetFrontRgb[0] + tgts[i].targetBackRgb[0];
+            total += x / kRecords;
+            squares += x * x / kRecords;
+            exits += tgts[i].survivalRate / kRecords;
+        }
+        const double err = std::sqrt(std::max(squares - total * total, 0.0) / kRecords);
+        std::printf("  ior %.1f shape %u: Fresnel + R + T = %.4f, walks out %.4f\n",
+                    r.optical.ior, r.geom.shape, total, exits);
+        CHECK(std::abs(total - 1.0) < 4.0 * err + 1e-3, "Fresnel + R + T = 1 without absorption on the GPU");
+        if (r.optical.ior == 1.0f) {
+            CHECK(exits > 0.9995, "the GPU loses no walk without absorption");
+        }
+    }
+}
+
 // 4. The scene shader holds its own copy of the walk: its reference image must match the CPU one
 void testSceneReferenceGpuCpu(cynnl::vk::HeadlessHost& host, const cybssrdf::vk::IShaderBinarySource* shaderSrc) {
     std::printf("[TEST-VK] Scene reference image, GPU against CPU...\n");
@@ -673,6 +713,7 @@ int main(int argc, char** argv) {
 
     if (selected("inference")) testCpuGpuParity(host, src);
     if (selected("walk-reference")) testReferenceWalkGpuCpu(host, src);
+    if (selected("walk-energy")) testReferenceWalkEnergyGpu(host, src);
     if (selected("scene-reference")) testSceneReferenceGpuCpu(host, src);
     if (selected("walk-parity")) testRandomWalkAndLossGpuParity(host, src);
     if (selected("bake-scene")) testGpuBakingAndBacklitScene(host, src);

@@ -16,6 +16,7 @@ This version is distributed as source. The project has no declared Alpha, Beta o
 These changes are in the source tree and not in a numbered version yet. The model file format stays at version 1.
 
 - **Results: the random-walk reference no longer loses light (B1).** The walk killed at least 5 % of the paths at each bounce, cut the weights that compensate for them at 4, stopped after 64 bounces and capped each noisy training target at 0.995. Red light reflected by skin was 0.20 instead of 0.64. The CPU walk and both shaders now match Chandrasekhar's exact solution and an analog walk. **Models baked before this change are too dark and must be baked again.** `RandomWalkConfig::maxBounces` and `SceneRenderParams::maxRwBounces` default to 4096 and act as a safety limit only. `BssrdfTrainTarget` values can exceed 1 when few walks are averaged. GPU baking is about ten times slower than with the truncated walk, and chooses the number of steps per submission from the measured time.
+- **Energy check of the reference walk (A1).** A diffuse albedo of 1 now means no absorption at all: `diffuseAlbedoToSingleScatter` returns exactly 1 instead of 0.9989, on the CPU and in Slang. Materials below 1 are unchanged. The tests check that Fresnel, reflected and transmitted light then add up to 1 on the CPU and on the GPU, Lavapipe included.
 
 ## Limits to consider
 

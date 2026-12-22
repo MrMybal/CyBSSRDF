@@ -548,7 +548,50 @@ void testReferenceWalkUnbiased() {
     }
 }
 
-// 6. Cyngine conventions test: custom IParallelExecutor & setHostAllocator
+// 6. Without absorption (albedo 1), all the light that enters must come out: Fresnel + R + T = 1
+void testReferenceWalkEnergy() {
+    std::printf("[TEST] Reference walk energy without absorption...\n");
+    using namespace cybssrdf;
+    const Vec3 view{0.0f, 0.0f, 1.0f};
+    constexpr uint32_t kWalks = 1u << 16u;
+    CHECK(diffuseAlbedoToSingleScatter(1.0f, 0.0f) == 1.0f && diffuseAlbedoToSingleScatter(1.0f, 0.8f) == 1.0f,
+          "a diffuse albedo of 1 absorbs nothing");
+
+    for (const float ior : {1.0f, 1.4f}) {
+        for (const bool spectral : {false, true}) {
+            OpticalParams opt{};
+            opt.diffuseAlbedo = {1.0f, 1.0f, 1.0f};
+            opt.anisotropy = 0.5f;
+            opt.ior = ior;
+            const float mfp = 0.005f;
+            opt.meanFreePath = spectral ? Vec3{mfp, 0.35f * mfp, 0.15f * mfp} : Vec3{mfp, mfp, mfp};
+            const float fSpec = fresnelDielectric(1.0f, ior);
+            // The half-space and the wedge let a few walks go beyond the bounce limit: only closed shapes are exact
+            for (const GeometryShape shape : {GeometryShape::ThinSlab, GeometryShape::Sphere, GeometryShape::Cylinder}) {
+                GeometryParams geom{};
+                geom.shape = static_cast<uint32_t>(shape);
+                geom.thickness = 4.0f * mfp;
+                geom.radius = 3.0f * mfp;
+                const WalkMean m = averageLibraryWalks(opt, geom, view, kWalks, 900ull + geom.shape);
+                for (uint32_t c = 0u; c < 3u; ++c) {
+                    const float total = fSpec + m.front[c] + m.back[c];
+                    const bool exact = !spectral && ior == 1.0f; // every walk then comes out with a weight of 1
+                    const float tolerance = exact ? 1e-3f : 4.0f * (m.frontErr[c] + m.backErr[c]) + 1e-3f;
+                    CHECK(std::abs(total - 1.0f) <= tolerance, "Fresnel + R + T = 1 without absorption");
+                    if (exact) {
+                        CHECK(m.exitRate > 0.9995, "no walk is lost without absorption");
+                    }
+                }
+                std::printf("  ior %.1f %-8s shape %u: Fresnel + R + T = (%.4f, %.4f, %.4f), walks out %.4f\n",
+                            ior, spectral ? "spectral" : "grey", geom.shape,
+                            fSpec + m.front.x + m.back.x, fSpec + m.front.y + m.back.y, fSpec + m.front.z + m.back.z,
+                            m.exitRate);
+            }
+        }
+    }
+}
+
+// 7. Cyngine conventions test: custom IParallelExecutor & setHostAllocator
 struct CountingExecutor final : public cynnl::IParallelExecutor {
     std::atomic<uint32_t> calls{0u};
     void run(uint32_t taskCount, TaskFn task, void* context) override {
@@ -578,7 +621,7 @@ void testCyngineHooks() {
     cynnl::shutdownThreadPool();
 }
 
-// 7. CPU baking convergence test
+// 8. CPU baking convergence test
 void testCpuBakingConvergence() {
     std::printf("[TEST] CPU baking convergence (CyNNL trainStepFromOutputGrad)...\n");
     cybssrdf::BakeConfig cfg{};
@@ -639,6 +682,7 @@ int main(int argc, char** argv) {
         {"loss", testLossGradientFiniteDiff},
         {"furnace", testWhiteFurnaceEnergyConservation},
         {"walk", testReferenceWalkUnbiased},
+        {"energy", testReferenceWalkEnergy},
         {"hooks", testCyngineHooks},
         {"bake", testCpuBakingConvergence},
     };

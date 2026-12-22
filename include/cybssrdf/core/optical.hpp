@@ -51,6 +51,7 @@ static_assert(sizeof(OpticalParams) == 32, "OpticalParams must be 32 bytes");
 
 // Chiang et al. 2016 ("Practical and Controllable Subsurface Scattering for Production Path Tracing")
 // exact single-scattering albedo mapping so a semi-infinite Random-Walk matches target diffuse albedo rho.
+// Materials stay below 1; rho >= 1 means no absorption (returns exactly 1), for energy checks on closed shapes.
 [[nodiscard]] float diffuseAlbedoToSingleScatter(float rho, float g = 0.0f) noexcept;
 [[nodiscard]] Vec3 diffuseAlbedoToSingleScatter(const Vec3& rho, float g = 0.0f) noexcept;
 
