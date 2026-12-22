@@ -381,6 +381,53 @@ void testLobePdfIntegral() {
     CHECK(std::abs(burleyIntR - bp.albedo.x) < 1e-3, "Burley profile integrates to diffuse albedo");
 }
 
+// Targets come from a few walks, so they are noisy. What the network should learn is their mean: there, the
+// gradients of the different targets must cancel out.
+void testLossMinimumIsTheMean() {
+    std::printf("[TEST] The loss leads to the mean of noisy targets...\n");
+    using namespace cybssrdf;
+    constexpr uint32_t kTargets = 4u;
+    const float front[kTargets] = {0.0f, 0.1f, 0.5f, 1.4f}; // mean 0.5
+    const float back[kTargets] = {0.0f, 0.0f, 0.2f, 1.0f};  // mean 0.3
+    const float distant[kTargets] = {0.0f, 0.0f, 0.1f, 0.7f};   // mean 0.2
+    std::array<BssrdfTrainTarget, kTargets> targets{};
+    std::array<float, kTargets * kOutputDim> raw{}, grads{};
+    auto logit = [](float p) { return std::log(p / (1.0f - p)); };
+    for (uint32_t i = 0u; i < kTargets; ++i) {
+        for (uint32_t c = 0u; c < 3u; ++c) {
+            targets[i].targetFrontRgb[c] = front[i];
+            targets[i].targetBackRgb[c] = back[i];
+            targets[i].targetFarRgb[c] = distant[i];
+            raw[i * kOutputDim + 7u + c] = logit(0.5f);
+            raw[i * kOutputDim + 10u + c] = logit(0.3f / (1.0f - 0.5f));
+            raw[i * kOutputDim + 13u + c] = logit(0.2f / 0.5f);
+        }
+    }
+    const auto loss = computeBatchLossAndGrad(raw, targets, grads, kTargets);
+    float worst = 0.0f, largest = 0.0f;
+    for (uint32_t d = 7u; d < kOutputDim; ++d) {
+        float sum = 0.0f;
+        for (uint32_t i = 0u; i < kTargets; ++i) {
+            sum += grads[i * kOutputDim + d];
+            largest = std::max(largest, std::abs(grads[i * kOutputDim + d]));
+        }
+        worst = std::max(worst, std::abs(sum));
+    }
+    std::printf("  at the mean: gradient %.2e (largest of one target %.2e), loss %.4f\n", worst, largest, loss.total);
+    CHECK(worst < 1e-6f, "the loss is lowest at the mean of the targets");
+    CHECK(loss.frontRelL2 > 0.0f && loss.backRelL2 > 0.0f && loss.farRelL2 > 0.0f, "noise gives a positive loss");
+
+    // One exact target: nothing left to learn
+    std::array<BssrdfTrainTarget, 1> exact{};
+    for (uint32_t c = 0u; c < 3u; ++c) {
+        exact[0].targetFrontRgb[c] = 0.5f;
+        exact[0].targetBackRgb[c] = 0.3f;
+        exact[0].targetFarRgb[c] = 0.2f;
+    }
+    const auto none = computeBatchLossAndGrad({raw.data(), kOutputDim}, exact, {grads.data(), kOutputDim}, 1u);
+    CHECK(none.frontRelL2 < 1e-6f && none.backRelL2 < 1e-6f && none.farRelL2 < 1e-6f, "no loss on the exact value");
+}
+
 // 3. Analytical vs central finite-difference gradient check (NLL + front/back/far RelativeL2 + energy + ordering)
 void testLossGradientFiniteDiff() {
     std::printf("[TEST] Finite-difference gradient check (NLL + RelativeL2 + energy conservation)...\n");
@@ -993,6 +1040,7 @@ int main(int argc, char** argv) {
         {"units", testLengthUnits},
         {"lobes", testLobePdfIntegral},
         {"loss", testLossGradientFiniteDiff},
+        {"loss-mean", testLossMinimumIsTheMean},
         {"furnace", testWhiteFurnaceEnergyConservation},
         {"walk", testReferenceWalkUnbiased},
         {"energy", testReferenceWalkEnergy},

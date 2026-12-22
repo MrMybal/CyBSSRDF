@@ -891,6 +891,41 @@ void testGpuBakingAndBacklitScene(cynnl::vk::HeadlessHost& host,
                 bst.initialLoss, bst.finalLoss, bst.finalBreakdown.frontRelL2, bst.finalBreakdown.backRelL2);
     CHECK(bst.finalLoss < bst.initialLoss * 0.40f, "GPU baker converged strongly (>60% loss drop)");
 
+    // Over many materials and shapes, the network must return as much light as long walks, although it only
+    // learned from noisy 32-walk targets
+    {
+        using namespace cybssrdf;
+        constexpr uint32_t kQueries = 2048u;
+        std::vector<vk::FixedQueryRecord> recs(kQueries);
+        std::vector<LocalSurfaceQuery> queries(kQueries);
+        uint64_t rng = 0xB1A5ull;
+        for (uint32_t i = 0u; i < kQueries; ++i) {
+            auto& q = queries[i];
+            sampleTrainingQuery(MaterialPreset::Universal, rng, q.optical, recs[i].geom, q.viewLocal);
+            q.geom = describeGeometry(recs[i].geom);
+            recs[i].optical = q.optical;
+            for (uint32_t c = 0u; c < 3u; ++c) recs[i].viewLocal[c] = q.viewLocal[c];
+        }
+        auto rwGen = vk::VkRandomWalkGenerator::create(ctx, shaderSrc).value();
+        const auto walk = estimateOnGpu(host, rwGen, recs, 1024u, 99ull);
+        std::vector<DecodedBssrdfParams> learned(kQueries);
+        auto cpuSession = CpuBssrdfSession::create(&bakeRes.value().model).value();
+        CHECK(cpuSession.evalDecodedBatch(queries, learned).ok(), "evaluate the baked model");
+        double walkR = 0.0, walkT = 0.0, netR = 0.0, netT = 0.0;
+        for (uint32_t i = 0u; i < kQueries; ++i) {
+            for (uint32_t c = 0u; c < 3u; ++c) {
+                walkR += walk[i].targetFrontRgb[c];
+                walkT += walk[i].targetBackRgb[c];
+                netR += learned[i].frontReflectance[c];
+                netT += learned[i].backlitTransmittance[c];
+            }
+        }
+        std::printf("  Learned light against long walks: reflected %+.1f%%, transmitted %+.1f%%\n",
+                    100.0 * (netR / walkR - 1.0), 100.0 * (netT / walkT - 1.0));
+        CHECK(std::abs(netR / walkR - 1.0) < 0.04 && std::abs(netT / walkT - 1.0) < 0.04,
+              "the network learns the mean of noisy targets");
+    }
+
     // Set up VkBssrdfSession with the freshly baked model
     cybssrdf::vk::VkBssrdfSessionCreateInfo sinfo{};
     sinfo.backend = cybssrdf::Backend::NeuralAuto;

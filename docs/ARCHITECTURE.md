@@ -20,7 +20,7 @@ CyBSSRDF/
 │   │   ├── lobes.hpp                        # 2-lobe elliptic tangent mixture: decode, PDF, sampling, Mode 1 & Mode 2
 │   │   ├── burley.hpp                       # Christensen-Burley Normalized Diffusion analytical fallback
 │   │   ├── random_walk.hpp                  # Exact volumetric Random-Walk simulator (CPU)
-│   │   ├── loss.hpp                         # NLL + RelativeL2 (front/back/far) + energy conservation + grad check
+│   │   ├── loss.hpp                         # NLL + relative error (front/back/far) + energy conservation + grad check
 │   │   ├── model.hpp                        # BssrdfModel (metadata + cynnl::CpuNetwork), preset NetworkConfig
 │   │   ├── serializer.hpp                   # .cybssrdf versioned binary format with IEEE CRC32
 │   │   ├── session_cpu.hpp                  # CpuBssrdfSession (Mode 1, Mode 2, AnalyticalBurley)
@@ -39,7 +39,7 @@ CyBSSRDF/
 │   │   └── training_ranges.h                # Ranges of the random training queries, for C++ and Slang
 │   └── kernels/
 │       ├── random_walk_gen.slang            # GPU volumetric Random-Walk training dataset generator
-│       ├── bssrdf_loss_grad.slang           # GPU NLL + RelativeL2 + energy penalty dL/dOutput pass
+│       ├── bssrdf_loss_grad.slang           # GPU NLL + relative error + energy penalty dL/dOutput pass
 │       ├── bssrdf_eval_inline.slang         # Inline evaluation kernel (FP16 & CoopVec via BDA / buffers)
 │       └── bssrdf_render_scene.slang        # GPU backlit scene renderer (Random-Walk GT vs Burley vs CyBSSRDF)
 ├── src/
