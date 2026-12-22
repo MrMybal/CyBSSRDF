@@ -16,6 +16,7 @@
 #include "cybssrdf/vk/shader_source.hpp"
 
 #include "cynnl/core/parity.hpp"
+#include "cynnl/core/thread_pool.hpp"
 #include "cynnl/vk/buffer.hpp"
 #include "cynnl/vk/headless_host.hpp"
 #include "cynnl/vk/profiler.hpp"
@@ -193,7 +194,151 @@ void testCpuGpuParity(cynnl::vk::HeadlessHost& host, const cybssrdf::vk::IShader
     }
 }
 
-// 3. Test GPU Random-Walk vs CPU Random-Walk statistical parity + GPU Loss/Grad exact parity
+// Runs the GPU reference walk on caller-supplied queries and returns one target per query.
+std::vector<cybssrdf::BssrdfTrainTarget> estimateOnGpu(cynnl::vk::HeadlessHost& host,
+                                                       cybssrdf::vk::VkRandomWalkGenerator& rwGen,
+                                                       const std::vector<cybssrdf::vk::FixedQueryRecord>& recs,
+                                                       uint32_t walks, uint64_t seed,
+                                                       const cybssrdf::RandomWalkConfig& cfg = {},
+                                                       std::vector<float>* outFeatures = nullptr) {
+    const auto& ctx = host.ctx();
+    const uint32_t count = static_cast<uint32_t>(recs.size());
+    auto makeBuffer = [&](VkDeviceSize bytes) {
+        return cynnl::vk::GpuBuffer::create(
+            ctx, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT).value();
+    };
+    auto qBuf = makeBuffer(count * sizeof(cybssrdf::vk::FixedQueryRecord));
+    auto fBuf = makeBuffer(static_cast<VkDeviceSize>(count) * cybssrdf::kFeatureDim * sizeof(float));
+    auto tBuf = makeBuffer(count * sizeof(cybssrdf::BssrdfTrainTarget));
+    CHECK(qBuf.uploadHost(recs.data(), count * sizeof(cybssrdf::vk::FixedQueryRecord)).ok(), "upload fixed queries");
+
+    Status recSt = Status::success();
+    auto subSt = host.submitAndWait([&](VkCommandBuffer cmd) {
+        recSt = rwGen.recordEstimateFixed(cmd, qBuf.slice(), fBuf.slice(), tBuf.slice(), count, walks, seed, cfg);
+        host.ctx().barrierToHost(cmd);
+    });
+    CHECK(subSt.ok() && recSt.ok(), "GPU fixed Random-Walk succeeded");
+
+    std::vector<cybssrdf::BssrdfTrainTarget> targets(count);
+    CHECK(tBuf.downloadHost(targets.data(), count * sizeof(cybssrdf::BssrdfTrainTarget)).ok(), "download RW targets");
+    if (outFeatures != nullptr) {
+        outFeatures->resize(static_cast<size_t>(count) * cybssrdf::kFeatureDim);
+        CHECK(fBuf.downloadHost(outFeatures->data(), outFeatures->size() * sizeof(float)).ok(), "download RW features");
+    }
+    return targets;
+}
+
+// 3. GPU reference walk against the CPU one, which test_cpu.cpp checks against exact and analog solutions
+void testReferenceWalkGpuCpu(cynnl::vk::HeadlessHost& host, const cybssrdf::vk::IShaderBinarySource* shaderSrc) {
+    std::printf("[TEST-VK] GPU reference walk against the CPU one...\n");
+    using namespace cybssrdf;
+    auto rwGen = vk::VkRandomWalkGenerator::create(host.ctx(), shaderSrc).value();
+    constexpr uint32_t kRecords = 512u; // per case, on both sides
+    constexpr uint32_t kWalks = 256u;
+    const MaterialPreset presets[] = {MaterialPreset::HumanSkin, MaterialPreset::CandleWax, MaterialPreset::WhiteMarble};
+
+    std::vector<vk::FixedQueryRecord> recs;
+    for (const MaterialPreset preset : presets) {
+        for (uint32_t shape = 0u; shape < 5u; ++shape) {
+            vk::FixedQueryRecord r{};
+            r.optical = getMaterialPreset(preset);
+            r.geom.shape = shape;
+            r.geom.thickness = 2.0f * r.optical.referenceMfp();
+            r.geom.radius = 3.0f * r.optical.referenceMfp();
+            r.geom.wedgeSlope = 0.2f;
+            recs.insert(recs.end(), kRecords, r);
+        }
+    }
+    const std::vector<BssrdfTrainTarget> gpu = estimateOnGpu(host, rwGen, recs, kWalks, 4321ull);
+    std::vector<BssrdfTrainTarget> cpu(recs.size());
+    cynnl::parallelFor(static_cast<uint32_t>(recs.size()), [&](uint32_t begin, uint32_t end, uint32_t) {
+        for (uint32_t i = begin; i < end; ++i) {
+            cpu[i] = estimateRandomWalkTarget(recs[i].optical, recs[i].geom, {0.0f, 0.0f, 1.0f}, kWalks, 31ull + i);
+        }
+    }, 4u);
+
+    for (size_t k = 0u; k < recs.size() / kRecords; ++k) {
+        float worst = 0.0f;
+        double mean[2][6] = {};
+        double var[2][6] = {};
+        for (uint32_t side = 0u; side < 2u; ++side) {
+            const BssrdfTrainTarget* t = (side == 0u ? cpu.data() : gpu.data()) + k * kRecords;
+            for (uint32_t i = 0u; i < kRecords; ++i) {
+                for (uint32_t c = 0u; c < 6u; ++c) {
+                    const double x = (c < 3u) ? t[i].targetFrontRgb[c] : t[i].targetBackRgb[c - 3u];
+                    mean[side][c] += x / kRecords;
+                    var[side][c] += x * x / kRecords;
+                }
+            }
+        }
+        for (uint32_t c = 0u; c < 6u; ++c) {
+            const double v = (var[0][c] - mean[0][c] * mean[0][c]) + (var[1][c] - mean[1][c] * mean[1][c]);
+            const double err = std::sqrt(std::max(v, 0.0) / kRecords);
+            worst = std::max(worst, static_cast<float>(std::abs(mean[0][c] - mean[1][c]) / (err + 2.5e-5)));
+        }
+        std::printf("  %-6s shape %u: R gpu=(%.4f, %.4f, %.4f) cpu=(%.4f, %.4f, %.4f) | "
+                    "T gpu=(%.4f, %.4f, %.4f) cpu=(%.4f, %.4f, %.4f) | worst gap %.1f sigma\n",
+                    materialPresetName(presets[k / 5u]), static_cast<uint32_t>(k % 5u),
+                    mean[1][0], mean[1][1], mean[1][2], mean[0][0], mean[0][1], mean[0][2],
+                    mean[1][3], mean[1][4], mean[1][5], mean[0][3], mean[0][4], mean[0][5], worst);
+        CHECK(worst < 4.0f, "GPU and CPU reference walks agree within the noise");
+    }
+}
+
+// 4. The scene shader holds its own copy of the walk: its reference image must match the CPU one
+void testSceneReferenceGpuCpu(cynnl::vk::HeadlessHost& host, const cybssrdf::vk::IShaderBinarySource* shaderSrc) {
+    std::printf("[TEST-VK] Scene reference image, GPU against CPU...\n");
+    using namespace cybssrdf;
+    const auto& ctx = host.ctx();
+    auto model = BssrdfModel::create(ModelPreset::Tiny, MaterialPreset::HumanSkin, 7ull).value();
+    vk::VkBssrdfSessionCreateInfo info{};
+    info.backend = Backend::GpuFp16;
+    info.shaderSource = shaderSrc;
+    auto sess = vk::VkBssrdfSession::create(ctx, model, info).value();
+
+    SceneRenderParams rp{};
+    rp.width = 96u;
+    rp.height = 54u;
+    rp.spp = 256u;
+    const size_t nPix = static_cast<size_t>(rp.width) * rp.height;
+    std::vector<float> cpu(nPix * 3u), gpu(nPix * 3u);
+    std::vector<uint8_t> mask(nPix);
+    renderBacklitSceneCpu(rp, SceneRenderMethod::RandomWalkGt, nullptr, cpu, mask);
+
+    auto imgBuf = cynnl::vk::GpuBuffer::create(
+        ctx, gpu.size() * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT).value();
+    auto maskBuf = cynnl::vk::GpuBuffer::create(
+        ctx, nPix * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT).value();
+    Status recSt = Status::success();
+    auto sub = host.submitAndWait([&](VkCommandBuffer cmd) {
+        recSt = sess.recordRenderScene(cmd, imgBuf.slice(), maskBuf.slice(), rp, 0u, {}, false);
+        ctx.barrierToHost(cmd);
+    });
+    CHECK(sub.ok() && recSt.ok(), "GPU scene reference rendered");
+    CHECK(imgBuf.downloadHost(gpu.data(), gpu.size() * sizeof(float)).ok(), "download scene reference");
+
+    // Mean colour of the thin backlit objects, then of the rest of the image
+    for (uint32_t zone = 0u; zone < 2u; ++zone) {
+        double sum[2][3] = {};
+        for (size_t i = 0u; i < nPix; ++i) {
+            for (size_t c = 0u; c < 3u && (mask[i] != 0u) == (zone == 0u); ++c) {
+                sum[0][c] += cpu[i * 3u + c];
+                sum[1][c] += gpu[i * 3u + c];
+            }
+        }
+        for (size_t c = 0u; c < 3u; ++c) {
+            const double ratio = sum[1][c] / sum[0][c];
+            std::printf("  %s channel %u: GPU / CPU = %.4f\n", zone == 0u ? "backlit objects" : "rest of image  ",
+                        static_cast<uint32_t>(c), ratio);
+            CHECK(std::abs(ratio - 1.0) < 0.01, "GPU and CPU scene references agree within 1 %");
+        }
+    }
+}
+
+// 5. Test GPU Random-Walk vs CPU Random-Walk statistical parity + GPU Loss/Grad exact parity
 void testRandomWalkAndLossGpuParity(cynnl::vk::HeadlessHost& host,
                                     const cybssrdf::vk::IShaderBinarySource* shaderSrc) {
     std::printf("[TEST-VK] GPU Random-Walk statistical parity & GPU Loss/Grad exact parity...\n");
@@ -286,10 +431,10 @@ void testRandomWalkAndLossGpuParity(cynnl::vk::HeadlessHost& host,
     CHECK(maxGradDiff < 1e-4f, "GPU vs CPU loss gradient exact parity (< 1e-4)");
 }
 
-// 4. GPU split forward/backward baking + Backlit validation scene (GT 512 SPP vs Burley vs CyBSSRDF)
+// 6. GPU split forward/backward baking + Backlit validation scene (GT 512 SPP vs Burley vs CyBSSRDF)
 void testGpuBakingAndBacklitScene(cynnl::vk::HeadlessHost& host,
                                   const cybssrdf::vk::IShaderBinarySource* shaderSrc) {
-    std::printf("[TEST-VK] GPU split forward/backward baking + Backlit scene (RW 16-bounce 512 SPP vs Burley vs CyBSSRDF)...\n");
+    std::printf("[TEST-VK] GPU split forward/backward baking + Backlit scene (Random-Walk 512 SPP vs Burley vs CyBSSRDF)...\n");
     const auto& ctx = host.ctx();
 
     // Bake a Balanced (2x32) universal model on GPU in ~1 second!
@@ -322,13 +467,12 @@ void testGpuBakingAndBacklitScene(cynnl::vk::HeadlessHost& host,
     CHECK(sess.uploadWeightsSync(host.queue(), host.commandPool(), bakeRes.value().model).ok(), "upload baked model");
 
     // Render backlit validation scene at 320x180:
-    //   - Ground Truth: Random-Walk 16 bounces, 512 SPP
+    //   - Ground Truth: Random-Walk, 512 SPP over 16 submissions (one alone lasts over 2 s on an integrated GPU)
     //   - Analytical Burley: 16 SPP
     //   - CyBSSRDF Mode 1 (1 probe via cynnlEvalInline BDA): 16 SPP
     cybssrdf::SceneRenderParams rp{};
     rp.width = 320u;
     rp.height = 180u;
-    rp.maxRwBounces = 16u;
     rp.seed = 1337u;
 
     const size_t nPix = static_cast<size_t>(rp.width) * rp.height;
@@ -370,19 +514,30 @@ void testGpuBakingAndBacklitScene(cynnl::vk::HeadlessHost& host,
 
     std::vector<float> imgGt, imgBurley, imgCy;
     double msGt512 = 0.0, msBurley16 = 0.0, msCy16 = 0.0;
-    runRender(0u, 512u, imgGt, msGt512, 1u);
+    constexpr uint32_t kGtPasses = 16u;
+    imgGt.assign(nPix * 3u, 0.0f);
+    for (uint32_t pass = 0u; pass < kGtPasses; ++pass) {
+        std::vector<float> img;
+        double ms = 0.0;
+        rp.seed = 1337u + pass;
+        runRender(0u, 512u / kGtPasses, img, ms, 1u);
+        msGt512 += ms;
+        for (size_t i = 0u; i < img.size(); ++i) {
+            imgGt[i] += img[i] / static_cast<float>(kGtPasses);
+        }
+    }
+    rp.seed = 1337u;
     runRender(1u, 16u, imgBurley, msBurley16, 1u);
     runRender(2u, 16u, imgCy, msCy16, 1u);
 
     // Measure true 1080p (1920x1080, 4 SPP closeup backlit SSS) GPU speedup in DEVICE_LOCAL VRAM:
-    // Random-Walk 16 bounces vs CyBSSRDF 1-probe (Inline CoopVec BDA when supported, else Batch + Mode 1).
+    // Random-Walk vs CyBSSRDF 1-probe (Inline CoopVec BDA when supported, else Batch + Mode 1).
     double msRw1080 = 1e9, msCy1080 = 1e9;
     {
         cybssrdf::SceneRenderParams bp{};
         bp.width = 1920u;
         bp.height = 1080u;
         bp.spp = 4u;
-        bp.maxRwBounces = 16u;
         bp.seed = 42u;
         bp.closeupEar = true;
         const uint32_t bPix = bp.width * bp.height;
@@ -462,7 +617,7 @@ void testGpuBakingAndBacklitScene(cynnl::vk::HeadlessHost& host,
     const auto mCy = cybssrdf::computeImageMetrics(imgGt, imgCy, rp.width, rp.height, maskU8);
 
     const double speedup = (msCy1080 > 1e-6) ? (msRw1080 / msCy1080) : 0.0;
-    std::printf("  Backlit Scene (320x180, GT = Random-Walk 16-bounce 512 SPP in %.2f ms):\n", msGt512);
+    std::printf("  Backlit Scene (320x180, GT = Random-Walk 512 SPP in %.2f ms):\n", msGt512);
     std::printf("    Analytical Burley: PSNR=%.2f dB  RelMSE=%.4f | Backlit-zone PSNR=%.2f dB  RelMSE=%.4f\n",
                 mBurley.psnrDb, mBurley.relMse, mBurley.backlitPsnrDb, mBurley.backlitRelMse);
     std::printf("    CyBSSRDF (1-probe): PSNR=%.2f dB  RelMSE=%.4f | Backlit-zone PSNR=%.2f dB  RelMSE=%.4f\n",
@@ -470,13 +625,14 @@ void testGpuBakingAndBacklitScene(cynnl::vk::HeadlessHost& host,
     std::printf("    1080p 4-SPP GPU time (DEVICE_LOCAL): Random-Walk=%.3f ms vs CyBSSRDF=%.3f ms (speedup = %.2fx)\n",
                 msRw1080, msCy1080, speedup);
 
+    CHECK(mCy.psnrDb > 27.0, "CyBSSRDF comes close to the ground truth (> 27 dB PSNR)");
     CHECK(mCy.backlitPsnrDb > mBurley.backlitPsnrDb + 2.0,
           "CyBSSRDF substantially outperforms Burley dipole on thin backlit geometry (+2 dB PSNR)");
     CHECK(mCy.relMse < mBurley.relMse * 0.5,
           "CyBSSRDF cuts overall scene RelMSE by >50% vs Burley dipole");
     CHECK(mCy.backlitRelMse < mBurley.backlitRelMse * 0.75,
           "CyBSSRDF substantially cuts thin backlit RelMSE vs Burley dipole");
-    CHECK(speedup > 1.25, "CyBSSRDF 1-probe is faster than 16-bounce Random-Walk on GPU");
+    CHECK(speedup > 1.25, "CyBSSRDF 1-probe is faster than the Random-Walk on GPU");
 }
 
 } // namespace
@@ -516,6 +672,8 @@ int main(int argc, char** argv) {
     const cybssrdf::vk::IShaderBinarySource* src = cybssrdf::vk::hasEmbeddedSpirv() ? nullptr : &spirvLib;
 
     if (selected("inference")) testCpuGpuParity(host, src);
+    if (selected("walk-reference")) testReferenceWalkGpuCpu(host, src);
+    if (selected("scene-reference")) testSceneReferenceGpuCpu(host, src);
     if (selected("walk-parity")) testRandomWalkAndLossGpuParity(host, src);
     if (selected("bake-scene")) testGpuBakingAndBacklitScene(host, src);
     CHECK(ran > 0u, "at least one test group matches the arguments");

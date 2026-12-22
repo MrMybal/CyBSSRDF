@@ -103,7 +103,7 @@ RandomWalkPathResult traceRandomWalkSingle(const OpticalParams& optical,
             res.bounces = bounce + 1u;
             res.exitPosition = hit.position;
             res.exitNormal = hit.outwardNormal;
-            res.throughput = clampVec3(beta, 0.0f, 4.0f);
+            res.throughput = beta;
             return res;
         }
 
@@ -126,8 +126,10 @@ RandomWalkPathResult traceRandomWalkSingle(const OpticalParams& optical,
         const float u2 = rand01(rngState);
         dir = sampleHenyeyGreenstein(dir, optical.anisotropy, u1, u2);
 
+        // Survival follows the strongest channel and reaches 1: a path that has lost nothing is never
+        // killed. Any ceiling below 1 would make the weight of long paths grow without bound.
         if (bounce >= cfg.russianRouletteStart) {
-            const float q = std::clamp(maxComponent(beta), cfg.russianRouletteMin, 0.95f);
+            const float q = std::clamp(maxComponent(beta), cfg.russianRouletteMin, 1.0f);
             if (rand01(rngState) >= q) {
                 return res;
             }
@@ -189,13 +191,12 @@ BssrdfTrainTarget estimateRandomWalkTarget(const OpticalParams& optical,
         }
     }
 
+    // Plain averages, not capped to 1: few walks give noisy values, and cutting only the high ones would
+    // darken what the network learns (thin skin lost 5 % of its red transmittance at 32 walks).
     for (uint32_t c = 0u; c < 3u; ++c) {
-        const float f = std::clamp(sumFront[c] * invWalks, 0.0f, 0.995f);
-        const float b = std::clamp(sumBack[c] * invWalks, 0.0f, 0.995f - f);
-        const float farVal = std::clamp(sumFar[c] * invWalks, 0.0f, f);
-        out.targetFrontRgb[c] = f;
-        out.targetBackRgb[c] = b;
-        out.targetFarRgb[c] = farVal;
+        out.targetFrontRgb[c] = sumFront[c] * invWalks;
+        out.targetBackRgb[c] = sumBack[c] * invWalks;
+        out.targetFarRgb[c] = sumFar[c] * invWalks;
     }
 
     out.entryU = chosenUv.x;

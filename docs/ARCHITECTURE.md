@@ -39,7 +39,7 @@ CyBSSRDF/
 │       ├── random_walk_gen.slang            # GPU volumetric Random-Walk training dataset generator
 │       ├── bssrdf_loss_grad.slang           # GPU NLL + RelativeL2 + energy penalty dL/dOutput pass
 │       ├── bssrdf_eval_inline.slang         # Inline evaluation kernel (FP16 & CoopVec via BDA / buffers)
-│       └── bssrdf_render_scene.slang        # GPU backlit scene renderer (RW 16-bounce GT vs Burley vs CyBSSRDF)
+│       └── bssrdf_render_scene.slang        # GPU backlit scene renderer (Random-Walk GT vs Burley vs CyBSSRDF)
 ├── src/
 │   ├── core/                                # cybssrdf_core (ALIAS cybssrdf::core, 0 Vulkan)
 │   ├── bake/                                # cybssrdf_bake (ALIAS cybssrdf::bake) + cli_main.cpp (cybssrdf-bake)

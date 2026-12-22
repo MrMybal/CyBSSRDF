@@ -3,7 +3,7 @@
 //
 // GPU backlit validation scene renderer (skin sphere + thin backlit ear wedge + wax cylinder + marble).
 // Two separate register-lean entry points sharing the exact same scene geometry & lighting:
-//   - mainRenderRandomWalk: Method 0 (exact 16-bounce volumetric Random-Walk Ground Truth)
+//   - mainRenderRandomWalk: Method 0 (exact volumetric Random-Walk Ground Truth, up to pc.maxRwBounces)
 //   - mainRenderBssrdf:
 //       method 1: Christensen-Burley analytical dipole baseline
 //       method 2: CyBSSRDF Mode 1 (PathTraceSurrogate: 1 inline MLP eval via cynnlEvalInline BDA + 1 probe)
@@ -362,56 +362,76 @@ void mainRenderRandomWalk(uint3 tid : SV_DispatchThreadID) {
 
     float3 sssRad = float3(0.0);
     uint spp = max(pc.spp, 1u);
-    if (okEntry) {
-        for (uint s = 0u; s < spp; ++s) {
-            float3 pos = float3(0.0, 0.0, -epsPush);
-            float3 dir = initDir;
-            float3 beta = float3(t12);
+    // One flat loop over the bounces of all samples, as in random_walk_gen.slang: a lane starts its next
+    // walk as soon as one ends instead of waiting for the longest of its wave.
+    float3 startPos = float3(0.0, 0.0, -epsPush);
+    float3 pos = startPos;
+    float3 dir = initDir;
+    float3 beta = float3(t12);
+    uint bounce = 0u;
+    uint walk = okEntry ? 0u : spp;
+    while (walk < spp) {
+        bool ended = false;
+        CyBssrdfBoundaryHit bh = cybssrdfIntersectInterior(hit.rwGeom, pos, dir);
+        float tBound = bh.hit ? bh.t : 1e30;
 
-            for (uint bounce = 0u; bounce < pc.maxRwBounces; ++bounce) {
-                CyBssrdfBoundaryHit bh = cybssrdfIntersectInterior(hit.rwGeom, pos, dir);
-                float tBound = bh.hit ? bh.t : 1e30;
+        float sumB = beta.x + beta.y + beta.z;
+        float3 pCh = (sumB > 1e-12) ? (beta / sumB) : float3(1.0 / 3.0);
+        float uCh = rngNext(rng);
+        float heroSigmaT = (uCh < pCh.x) ? sigmaT.x : ((uCh < pCh.x + pCh.y) ? sigmaT.y : sigmaT.z);
+        float uDist = clamp(rngNext(rng), 1e-7, 1.0 - 1e-7);
+        float tScat = -log(1.0 - uDist) / heroSigmaT;
 
-                float sumB = beta.x + beta.y + beta.z;
-                float3 pCh = (sumB > 1e-12) ? (beta / sumB) : float3(1.0 / 3.0);
-                float uCh = rngNext(rng);
-                float heroSigmaT = (uCh < pCh.x) ? sigmaT.x : ((uCh < pCh.x + pCh.y) ? sigmaT.y : sigmaT.z);
-                float uDist = clamp(rngNext(rng), 1e-7, 1.0 - 1e-7);
-                float tScat = -log(1.0 - uDist) / heroSigmaT;
+        if (bh.hit && tScat >= tBound) {
+            float3 tr = exp(-sigmaT * tBound);
+            float pdfTrans = dot(pCh, tr);
+            if (pdfTrans <= 1e-12) {
+                ended = true;
+            } else {
+                beta *= (tr / pdfTrans);
 
-                if (bh.hit && tScat >= tBound) {
-                    float3 tr = exp(-sigmaT * tBound);
-                    float pdfTrans = dot(pCh, tr);
-                    if (pdfTrans <= 1e-12) { break; }
-                    beta *= (tr / pdfTrans);
-
-                    float cosInt = max(0.0, dot(dir, bh.outwardNormal));
-                    float fInt = cybssrdfFresnelDielectric(cosInt, 1.0 / max(hit.optical.ior, 1.0));
-                    if (rngNext(rng) < fInt) {
-                        dir = normalize(dir - bh.outwardNormal * (2.0 * dot(dir, bh.outwardNormal)));
-                        pos = bh.position - bh.outwardNormal * epsPush;
-                        continue;
-                    }
-
-                    float3 tp = clamp(beta, float3(0.0), float3(4.0));
+                float cosInt = max(0.0, dot(dir, bh.outwardNormal));
+                float fInt = cybssrdfFresnelDielectric(cosInt, 1.0 / max(hit.optical.ior, 1.0));
+                if (rngNext(rng) < fInt) {
+                    dir = normalize(dir - bh.outwardNormal * (2.0 * dot(dir, bh.outwardNormal)));
+                    pos = bh.position - bh.outwardNormal * epsPush;
+                } else {
+                    ended = true;
                     float3 entryPosW = hit.p + t * bh.position.x + b * bh.position.y + hit.n * bh.position.z;
                     float3 entryNW = normalize(t * bh.outwardNormal.x + b * bh.outwardNormal.y + hit.n * bh.outwardNormal.z);
-                    sssRad += tp * evalIrradiance(entryPosW, entryNW);
-                    break;
-                }
-
-                pos += dir * tScat;
-                float3 tr = exp(-sigmaT * tScat);
-                float pdfScat = dot(pCh, sigmaT * tr);
-                if (pdfScat <= 1e-12) { break; }
-                beta = (beta * alpha * sigmaT * tr) / pdfScat;
-                dir = cybssrdfSampleHG(dir, hit.optical.anisotropy, rngNext(rng), rngNext(rng));
-                if (bounce >= 4u) {
-                    float qSurv = clamp(max(beta.x, max(beta.y, beta.z)), 0.05, 0.95);
-                    if (rngNext(rng) >= qSurv) { break; }
-                    beta /= qSurv;
+                    sssRad += beta * evalIrradiance(entryPosW, entryNW);
                 }
             }
+        } else {
+            pos += dir * tScat;
+            float3 tr = exp(-sigmaT * tScat);
+            float pdfScat = dot(pCh, sigmaT * tr);
+            if (pdfScat <= 1e-12) {
+                ended = true;
+            } else {
+                beta = (beta * alpha * sigmaT * tr) / pdfScat;
+                float u1 = rngNext(rng);
+                float u2 = rngNext(rng);
+                dir = cybssrdfSampleHG(dir, hit.optical.anisotropy, u1, u2);
+                // Survival reaches 1 (see traceRandomWalkSingle): a ceiling would let weights grow without bound
+                if (bounce >= 4u) {
+                    float qSurv = clamp(max(beta.x, max(beta.y, beta.z)), 0.05, 1.0);
+                    if (rngNext(rng) >= qSurv) {
+                        ended = true;
+                    } else {
+                        beta /= qSurv;
+                    }
+                }
+            }
+        }
+
+        ++bounce;
+        if (ended || bounce >= pc.maxRwBounces) {
+            ++walk;
+            bounce = 0u;
+            pos = startPos;
+            dir = initDir;
+            beta = float3(t12);
         }
     }
     float3 total = specRad + sssRad / float(spp);

@@ -11,6 +11,12 @@ Cette version est distribuée sous forme de sources. Le projet ne précise aucun
 - L’inférence par lot avec Vulkan, l’évaluation dans un shader Slang et le choix entre SPIR-V intégré ou externe.
 - Des fichiers de modèle au format 1 avec métadonnées, poids et contrôles CRC32. Le format, la bibliothèque et le générateur du manuel ont leurs propres versions.
 
+## Changements depuis la 0.1.0
+
+Ces changements sont dans les sources, sans numéro de version pour l’instant. Le format des fichiers de modèle reste le format 1.
+
+- **Résultats : la marche aléatoire de référence ne perd plus de lumière (B1).** La marche tuait au moins 5 % des trajets à chaque rebond, coupait à 4 les poids qui les compensent, s’arrêtait après 64 rebonds et bornait à 0,995 chaque cible d’entraînement bruitée. La lumière rouge réfléchie par la peau valait 0,20 au lieu de 0,64. La marche CPU et les deux shaders rejoignent maintenant la solution exacte de Chandrasekhar et une marche analogue. **Les modèles entraînés avant ce changement sont trop sombres et doivent être réentraînés.** `RandomWalkConfig::maxBounces` et `SceneRenderParams::maxRwBounces` valent 4096 par défaut et ne servent plus que de sécurité. Les valeurs de `BssrdfTrainTarget` peuvent dépasser 1 quand peu de marches sont moyennées. L’entraînement sur GPU est environ dix fois plus lent qu’avec la marche tronquée et règle le nombre de pas par envoi sur la durée mesurée.
+
 ## Limites à prendre en compte
 
 - Le moteur de rendu fournit l’épaisseur, la courbure, la visibilité et l’éclairage. Les cinq formes de calibration approchent la géométrie locale. Vérifiez la qualité sur vos propres modèles.

@@ -17,6 +17,7 @@ struct RandomWalkGenPC {
     float farRadiusSplit;
     float boundaryEps;
     uint useFixedQueries; // 0: sample random calibrated queries; 1: read optical/geom from gFixedQueries
+    float rrMin;
 };
 
 [[vk::push_constant]] ConstantBuffer<RandomWalkGenPC> pc;
@@ -173,55 +174,56 @@ void mainRandomWalkGen(uint3 tid : SV_DispatchThreadID) {
     float frontWeightSum = 0.0;
     float2 chosenUv = float2(0.0);
 
-    if (okEntry) {
-        for (uint w = 0u; w < nWalks; ++w) {
-            float3 pos = float3(0.0, 0.0, -epsPush);
-            float3 dir = initDir;
-            float3 beta = float3(t12);
+    // One flat loop over the bounces of all walks: a lane starts its next walk as soon as one ends, instead
+    // of idling until the longest walk of its wave is over (walks last from 1 to thousands of bounces).
+    float3 startPos = float3(0.0, 0.0, -epsPush);
+    float3 pos = startPos;
+    float3 dir = initDir;
+    float3 beta = float3(t12);
+    uint bounce = 0u;
+    uint walk = okEntry ? 0u : nWalks;
+    while (walk < nWalks) {
+        bool ended = false;
+        CyBssrdfBoundaryHit hit = cybssrdfIntersectInterior(geom, pos, dir);
+        float tBound = hit.hit ? hit.t : 1e30;
 
-            for (uint b = 0u; b < pc.maxBounces; ++b) {
-                CyBssrdfBoundaryHit hit = cybssrdfIntersectInterior(geom, pos, dir);
-                float tBound = hit.hit ? hit.t : 1e30;
+        float sumB = beta.x + beta.y + beta.z;
+        float3 pCh = (sumB > 1e-12) ? (beta / sumB) : float3(1.0 / 3.0);
+        float uCh = rand01(rng);
+        float heroSigmaT = (uCh < pCh.x) ? sigmaT.x : ((uCh < pCh.x + pCh.y) ? sigmaT.y : sigmaT.z);
 
-                float sumB = beta.x + beta.y + beta.z;
-                float3 pCh = (sumB > 1e-12) ? (beta / sumB) : float3(1.0 / 3.0);
-                float uCh = rand01(rng);
-                float heroSigmaT = (uCh < pCh.x) ? sigmaT.x : ((uCh < pCh.x + pCh.y) ? sigmaT.y : sigmaT.z);
+        float uDist = clamp(rand01(rng), 1e-7, 1.0 - 1e-7);
+        float tScatter = -log(1.0 - uDist) / heroSigmaT;
 
-                float uDist = clamp(rand01(rng), 1e-7, 1.0 - 1e-7);
-                float tScatter = -log(1.0 - uDist) / heroSigmaT;
+        if (hit.hit && tScatter >= tBound) {
+            float3 tr = exp(-sigmaT * tBound);
+            float pdfTrans = dot(pCh, tr);
+            if (pdfTrans <= 1e-12) {
+                ended = true;
+            } else {
+                beta *= (tr / pdfTrans);
 
-                if (hit.hit && tScatter >= tBound) {
-                    float3 tr = exp(-sigmaT * tBound);
-                    float pdfTrans = dot(pCh, tr);
-                    if (pdfTrans <= 1e-12) {
-                        break;
-                    }
-                    beta *= (tr / pdfTrans);
-
-                    float cosInt = max(0.0, dot(dir, hit.outwardNormal));
-                    float fInt = cybssrdfFresnelDielectric(cosInt, 1.0 / max(opt.ior, 1.0));
-                    if (rand01(rng) < fInt) {
-                        dir = normalize(dir - hit.outwardNormal * (2.0 * dot(dir, hit.outwardNormal)));
-                        pos = hit.position - hit.outwardNormal * epsPush;
-                        continue;
-                    }
-
+                float cosInt = max(0.0, dot(dir, hit.outwardNormal));
+                float fInt = cybssrdfFresnelDielectric(cosInt, 1.0 / max(opt.ior, 1.0));
+                if (rand01(rng) < fInt) {
+                    dir = normalize(dir - hit.outwardNormal * (2.0 * dot(dir, hit.outwardNormal)));
+                    pos = hit.position - hit.outwardNormal * epsPush;
+                } else {
                     // Exited boundary
-                    float3 tp = clamp(beta, float3(0.0), float3(4.0));
+                    ended = true;
                     exitCount += 1u;
                     float2 uv = float2(hit.position.x * invDRef, hit.position.y * invDRef);
                     float rad = length(uv);
                     sumRadius += rad;
 
                     if (hit.outwardNormal.z < 0.0) {
-                        sumBack += tp;
+                        sumBack += beta;
                     } else {
-                        sumFront += tp;
+                        sumFront += beta;
                         if (rad > pc.farRadiusSplit) {
-                            sumFar += tp;
+                            sumFar += beta;
                         }
-                        float lum = max(cybssrdfLuminance(tp), 0.0);
+                        float lum = max(cybssrdfLuminance(beta), 0.0);
                         if (lum > 1e-6) {
                             frontWeightSum += lum;
                             if (rand01(rng) * frontWeightSum <= lum) {
@@ -229,33 +231,47 @@ void mainRandomWalkGen(uint3 tid : SV_DispatchThreadID) {
                             }
                         }
                     }
-                    break;
                 }
-
-                // Internal scatter
-                pos += dir * tScatter;
-                float3 tr = exp(-sigmaT * tScatter);
-                float pdfScat = dot(pCh, sigmaT * tr);
-                if (pdfScat <= 1e-12) {
-                    break;
-                }
+            }
+        } else {
+            // Internal scatter
+            pos += dir * tScatter;
+            float3 tr = exp(-sigmaT * tScatter);
+            float pdfScat = dot(pCh, sigmaT * tr);
+            if (pdfScat <= 1e-12) {
+                ended = true;
+            } else {
                 beta = (beta * alpha * sigmaT * tr) / pdfScat;
-                dir = cybssrdfSampleHG(dir, opt.anisotropy, rand01(rng), rand01(rng));
+                float u1 = rand01(rng);
+                float u2 = rand01(rng);
+                dir = cybssrdfSampleHG(dir, opt.anisotropy, u1, u2);
 
-                if (b >= pc.rrStart) {
-                    float qSurv = clamp(max(beta.x, max(beta.y, beta.z)), 0.05, 0.95);
+                // Survival reaches 1 (see traceRandomWalkSingle): a ceiling would let weights grow without bound
+                if (bounce >= pc.rrStart) {
+                    float qSurv = clamp(max(beta.x, max(beta.y, beta.z)), pc.rrMin, 1.0);
                     if (rand01(rng) >= qSurv) {
-                        break;
+                        ended = true;
+                    } else {
+                        beta /= qSurv;
                     }
-                    beta /= qSurv;
                 }
             }
         }
+
+        ++bounce;
+        if (ended || bounce >= pc.maxBounces) {
+            ++walk;
+            bounce = 0u;
+            pos = startPos;
+            dir = initDir;
+            beta = float3(t12);
+        }
     }
 
-    float3 front = clamp(sumFront * invWalks, float3(0.0), float3(0.995));
-    float3 back = clamp(sumBack * invWalks, float3(0.0), float3(0.995) - front);
-    float3 farV = clamp(sumFar * invWalks, float3(0.0), front);
+    // Plain averages, not capped to 1 (see estimateRandomWalkTarget): a cap on noisy values darkens the mean
+    float3 front = sumFront * invWalks;
+    float3 back = sumBack * invWalks;
+    float3 farV = sumFar * invWalks;
 
     CyBssrdfTrainTarget tgt;
     tgt.targetFrontR = front.x;

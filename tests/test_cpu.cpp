@@ -16,6 +16,7 @@
 
 #include "cynnl/core/executor.hpp"
 #include "cynnl/core/host_allocator.hpp"
+#include "cynnl/core/thread_pool.hpp"
 
 #include <array>
 #include <atomic>
@@ -322,7 +323,232 @@ void testWhiteFurnaceEnergyConservation() {
     }
 }
 
-// 5. Cyngine conventions test: custom IParallelExecutor & setHostAllocator
+// 5. The reference walk against two independent references: Chandrasekhar's exact solution and an analog walk
+struct WalkMean {
+    cybssrdf::Vec3 front{};
+    cybssrdf::Vec3 back{};
+    cybssrdf::Vec3 frontErr{}; // standard error of the mean
+    cybssrdf::Vec3 backErr{};
+    double exitRate = 0.0;
+};
+
+// Averages `walks` results of trace(rng), spread over the thread pool with one seed per chunk. The seeds are
+// hashed: the library's generator advances by a constant, so evenly spaced seeds would replay one sequence.
+template <typename TraceFn>
+WalkMean averageWalks(uint32_t walks, uint64_t seed, const TraceFn& trace) {
+    constexpr uint32_t kChunks = 256u;
+    struct Sums {
+        double v[6] = {};
+        double sq[6] = {};
+        uint64_t exits = 0u;
+    };
+    std::vector<Sums> sums(kChunks);
+    const uint32_t perChunk = walks / kChunks;
+    cynnl::parallelFor(kChunks, [&](uint32_t begin, uint32_t end, uint32_t) {
+        for (uint32_t k = begin; k < end; ++k) {
+            uint64_t rng = seed * 1000003ull + k + 1u;
+            rng = (rng ^ (rng >> 30u)) * 0xbf58476d1ce4e5b9ull;
+            rng = (rng ^ (rng >> 27u)) * 0x94d049bb133111ebull;
+            rng ^= rng >> 31u;
+            for (uint32_t w = 0u; w < perChunk; ++w) {
+                const cybssrdf::RandomWalkPathResult r = trace(rng);
+                if (!r.exited) {
+                    continue;
+                }
+                ++sums[k].exits;
+                for (uint32_t c = 0u; c < 3u; ++c) {
+                    const double x = r.throughput[c];
+                    const uint32_t slot = c + (r.isBacklit ? 3u : 0u);
+                    sums[k].v[slot] += x;
+                    sums[k].sq[slot] += x * x;
+                }
+            }
+        }
+    }, 1u);
+
+    Sums all{};
+    for (const Sums& s : sums) {
+        all.exits += s.exits;
+        for (uint32_t i = 0u; i < 6u; ++i) {
+            all.v[i] += s.v[i];
+            all.sq[i] += s.sq[i];
+        }
+    }
+    const double n = static_cast<double>(perChunk) * kChunks;
+    WalkMean out{};
+    out.exitRate = static_cast<double>(all.exits) / n;
+    for (uint32_t i = 0u; i < 6u; ++i) {
+        const double mean = all.v[i] / n;
+        const double err = std::sqrt(std::max(all.sq[i] / n - mean * mean, 0.0) / n);
+        (i < 3u ? out.front : out.back)[i % 3u] = static_cast<float>(mean);
+        (i < 3u ? out.frontErr : out.backErr)[i % 3u] = static_cast<float>(err);
+    }
+    return out;
+}
+
+WalkMean averageLibraryWalks(const cybssrdf::OpticalParams& opt, const cybssrdf::GeometryParams& geom,
+                             const cybssrdf::Vec3& view, uint32_t walks, uint64_t seed,
+                             const cybssrdf::RandomWalkConfig& cfg = {}) {
+    return averageWalks(walks, seed, [&](uint64_t& rng) {
+        return cybssrdf::traceRandomWalkSingle(opt, geom, view, rng, cfg);
+    });
+}
+
+// Analog walk: one channel at a time, absorption drawn at each collision, weight always 1. No spectral
+// weighting, roulette or bounce limit, so nothing the library does to save time can bias it.
+cybssrdf::RandomWalkPathResult traceAnalogWalk(const cybssrdf::OpticalParams& opt,
+                                               const cybssrdf::GeometryParams& geom,
+                                               const cybssrdf::Vec3& view, uint32_t channel, uint64_t& state) {
+    using namespace cybssrdf;
+    auto next = [&state]() -> float {
+        state = state * 6364136223846793005ull + 1442695040888963407ull;
+        uint64_t x = state ^ (state >> 33u);
+        x *= 0xff51afd7ed558ccdull;
+        x ^= x >> 33u;
+        return static_cast<float>(x >> 40u) * (1.0f / 16777216.0f);
+    };
+    RandomWalkPathResult res{};
+    const Vec3 up{0.0f, 0.0f, 1.0f};
+    const float push = 1e-4f * opt.referenceMfp();
+    const float mfp = opt.meanFreePath[channel];
+    const float alpha = diffuseAlbedoToSingleScatter(opt.diffuseAlbedo[channel], opt.anisotropy);
+    Vec3 dir{};
+    if (next() < fresnelDielectric(view.z, opt.ior) || !refractDirection(view, up, opt.ior, dir)) {
+        return res;
+    }
+    Vec3 pos{0.0f, 0.0f, -push};
+    for (;;) {
+        const BoundaryHit hit = intersectInteriorBoundary(geom, pos, dir);
+        const float dist = -std::log(1.0f - next()) * mfp;
+        if (hit.hit && dist >= hit.t) {
+            const float cosN = dot(dir, hit.outwardNormal);
+            if (next() < fresnelDielectric(std::max(cosN, 0.0f), 1.0f / opt.ior)) {
+                dir = normalize(dir - hit.outwardNormal * (2.0f * cosN));
+                pos = hit.position - hit.outwardNormal * push;
+                continue;
+            }
+            res.exited = true;
+            res.isBacklit = hit.outwardNormal.z < 0.0f;
+            res.throughput[channel] = 1.0f;
+            return res;
+        }
+        if (next() >= alpha) {
+            return res; // absorbed
+        }
+        pos += dir * dist;
+        const float u1 = next();
+        const float u2 = next();
+        dir = sampleHenyeyGreenstein(dir, opt.anisotropy, u1, u2);
+    }
+}
+
+// Reflectance of an index-matched half-space with isotropic scattering, lit along its normal:
+// 1 - sqrt(1 - a) H(1), with Chandrasekhar's H function solved by fixed-point iteration.
+double halfSpaceReflectance(double a) {
+    constexpr int kNodes = 2000;
+    std::vector<double> h(kNodes, 1.0);
+    auto evalH = [&](double mu) {
+        double integral = 0.0;
+        for (int i = 0; i < kNodes; ++i) {
+            const double m = (i + 0.5) / kNodes;
+            integral += m * h[static_cast<size_t>(i)] / (mu + m) / kNodes;
+        }
+        return 1.0 / (std::sqrt(1.0 - a) + 0.5 * a * integral);
+    };
+    for (int iter = 0; iter < 60; ++iter) {
+        std::vector<double> nextH(kNodes);
+        for (int i = 0; i < kNodes; ++i) {
+            nextH[static_cast<size_t>(i)] = 0.5 * (h[static_cast<size_t>(i)] + evalH((i + 0.5) / kNodes));
+        }
+        h.swap(nextH);
+    }
+    return 1.0 - std::sqrt(1.0 - a) * evalH(1.0);
+}
+
+bool agreesWithin(float a, float errA, float b, float errB, float sigmas = 4.0f) {
+    return std::abs(a - b) <= sigmas * std::sqrt(errA * errA + errB * errB) + 1e-4f;
+}
+
+void testReferenceWalkUnbiased() {
+    std::printf("[TEST] Reference walk against exact and analog solutions...\n");
+    using namespace cybssrdf;
+    const Vec3 view{0.0f, 0.0f, 1.0f};
+    constexpr uint32_t kWalks = 1u << 18u;
+
+    // A. Exact half-space solution
+    for (const float rho : {0.30f, 0.80f, 0.95f, 0.99f}) {
+        OpticalParams opt{};
+        opt.diffuseAlbedo = {rho, rho, rho};
+        opt.meanFreePath = {0.005f, 0.005f, 0.005f};
+        opt.anisotropy = 0.0f;
+        opt.ior = 1.0f;
+        const double alpha = diffuseAlbedoToSingleScatter(rho, 0.0f);
+        const float exact = static_cast<float>(halfSpaceReflectance(alpha));
+        const WalkMean m = averageLibraryWalks(opt, GeometryParams{}, view, kWalks, 11ull);
+        std::printf("  half-space, single-scatter albedo %.4f: exact=%.4f walk=%.4f +/- %.4f\n",
+                    alpha, exact, m.front.x, m.frontErr.x);
+        CHECK(agreesWithin(m.front.x, m.frontErr.x, exact, 0.0f), "half-space reflectance matches the exact solution");
+    }
+
+    // B. Every shape with materials whose channels have different path lengths and albedos
+    for (const MaterialPreset preset : {MaterialPreset::HumanSkin, MaterialPreset::CandleWax, MaterialPreset::WhiteMarble}) {
+        const OpticalParams opt = getMaterialPreset(preset);
+        const float dRef = opt.referenceMfp();
+        for (uint32_t shape = 0u; shape < 5u; ++shape) {
+            GeometryParams geom{};
+            geom.shape = shape;
+            geom.thickness = 2.0f * dRef;
+            geom.radius = 3.0f * dRef;
+            geom.wedgeSlope = 0.2f;
+            const WalkMean m = averageLibraryWalks(opt, geom, view, kWalks, 100ull + shape);
+            Vec3 front{}, back{};
+            for (uint32_t c = 0u; c < 3u; ++c) {
+                const WalkMean ref = averageWalks(kWalks, 7000ull + 10ull * shape + c, [&](uint64_t& rng) {
+                    return traceAnalogWalk(opt, geom, view, c, rng);
+                });
+                front[c] = ref.front[c];
+                back[c] = ref.back[c];
+                CHECK(agreesWithin(m.front[c], m.frontErr[c], ref.front[c], ref.frontErr[c]),
+                      "front reflectance matches the analog walk");
+                CHECK(agreesWithin(m.back[c], m.backErr[c], ref.back[c], ref.backErr[c]),
+                      "back transmittance matches the analog walk");
+            }
+            std::printf("  %-6s shape %u: R walk=(%.3f, %.3f, %.3f) analog=(%.3f, %.3f, %.3f) | "
+                        "T walk=(%.3f, %.3f, %.3f) analog=(%.3f, %.3f, %.3f)\n",
+                        materialPresetName(preset), shape,
+                        m.front.x, m.front.y, m.front.z, front.x, front.y, front.z,
+                        m.back.x, m.back.y, m.back.z, back.x, back.y, back.z);
+        }
+    }
+
+    // C. Training targets average a few walks only: their mean must still be the long-run one
+    {
+        const OpticalParams opt = getMaterialPreset(MaterialPreset::HumanSkin);
+        GeometryParams geom{};
+        geom.shape = static_cast<uint32_t>(GeometryShape::ThinSlab);
+        geom.thickness = 0.5f * opt.referenceMfp();
+        const WalkMean m = averageLibraryWalks(opt, geom, view, kWalks, 500ull);
+        constexpr uint32_t kTargets = 8192u;
+        std::vector<BssrdfTrainTarget> targets(kTargets);
+        cynnl::parallelFor(kTargets, [&](uint32_t begin, uint32_t end, uint32_t) {
+            for (uint32_t i = begin; i < end; ++i) {
+                targets[i] = estimateRandomWalkTarget(opt, geom, view, 32u, 60000ull + i);
+            }
+        }, 64u);
+        double front = 0.0, back = 0.0;
+        for (const BssrdfTrainTarget& t : targets) {
+            front += t.targetFrontRgb[0] / static_cast<double>(kTargets);
+            back += t.targetBackRgb[0] / static_cast<double>(kTargets);
+        }
+        std::printf("  32-walk targets, thin skin: R=%.4f T=%.4f (long run %.4f, %.4f)\n",
+                    front, back, m.front.x, m.back.x);
+        // Both sides trace the same number of walks, so their standard errors are equal
+        CHECK(agreesWithin(static_cast<float>(front), m.frontErr.x, m.front.x, m.frontErr.x), "32-walk targets keep the mean reflectance");
+        CHECK(agreesWithin(static_cast<float>(back), m.backErr.x, m.back.x, m.backErr.x), "32-walk targets keep the mean transmittance");
+    }
+}
+
+// 6. Cyngine conventions test: custom IParallelExecutor & setHostAllocator
 struct CountingExecutor final : public cynnl::IParallelExecutor {
     std::atomic<uint32_t> calls{0u};
     void run(uint32_t taskCount, TaskFn task, void* context) override {
@@ -352,7 +578,7 @@ void testCyngineHooks() {
     cynnl::shutdownThreadPool();
 }
 
-// 6. CPU baking convergence test
+// 7. CPU baking convergence test
 void testCpuBakingConvergence() {
     std::printf("[TEST] CPU baking convergence (CyNNL trainStepFromOutputGrad)...\n");
     cybssrdf::BakeConfig cfg{};
@@ -412,6 +638,7 @@ int main(int argc, char** argv) {
         {"lobes", testLobePdfIntegral},
         {"loss", testLossGradientFiniteDiff},
         {"furnace", testWhiteFurnaceEnergyConservation},
+        {"walk", testReferenceWalkUnbiased},
         {"hooks", testCyngineHooks},
         {"bake", testCpuBakingConvergence},
     };

@@ -20,8 +20,9 @@ struct RandomWalkGenPC {
     float farRadiusSplit;
     float boundaryEps;
     uint32_t useFixedQueries;
+    float rrMin;
 };
-static_assert(sizeof(RandomWalkGenPC) == 40, "RandomWalkGenPC layout mismatch");
+static_assert(sizeof(RandomWalkGenPC) == 44, "RandomWalkGenPC layout mismatch");
 
 struct BssrdfLossGradPC {
     uint32_t sampleCount;
@@ -109,6 +110,7 @@ Status VkRandomWalkGenerator::recordGenerate(VkCommandBuffer cmd,
     pc.farRadiusSplit = cfg.farRadiusSplit;
     pc.boundaryEps = cfg.boundaryEpsilon;
     pc.useFixedQueries = 0u;
+    pc.rrMin = cfg.russianRouletteMin;
 
     const std::array<cynnl::vk::BufferSlice, 3> bufs = {outFeatures, outTargets, dummyFixed_.slice()};
     if (auto st = kernel_.bind(cmd, bufs, &pc, sizeof(pc), &arena_, cynnl::vk::BindingHint::Transient); !st.ok()) {
@@ -144,6 +146,7 @@ Status VkRandomWalkGenerator::recordEstimateFixed(VkCommandBuffer cmd,
     pc.farRadiusSplit = cfg.farRadiusSplit;
     pc.boundaryEps = cfg.boundaryEpsilon;
     pc.useFixedQueries = 1u;
+    pc.rrMin = cfg.russianRouletteMin;
 
     const std::array<cynnl::vk::BufferSlice, 3> bufs = {outFeatures, outTargets, fixedQueries};
     if (auto st = kernel_.bind(cmd, bufs, &pc, sizeof(pc), &arena_, cynnl::vk::BindingHint::Transient); !st.ok()) {

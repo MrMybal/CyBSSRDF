@@ -11,6 +11,12 @@ This version is distributed as source. The project has no declared Alpha, Beta o
 - Vulkan batch inference, inline Slang evaluation and a choice of embedded or external SPIR-V.
 - Version 1 model files with metadata, network weights and CRC32 checks. File format, library and manual generator versions are independent.
 
+## Changes since 0.1.0
+
+These changes are in the source tree and not in a numbered version yet. The model file format stays at version 1.
+
+- **Results: the random-walk reference no longer loses light (B1).** The walk killed at least 5 % of the paths at each bounce, cut the weights that compensate for them at 4, stopped after 64 bounces and capped each noisy training target at 0.995. Red light reflected by skin was 0.20 instead of 0.64. The CPU walk and both shaders now match Chandrasekhar's exact solution and an analog walk. **Models baked before this change are too dark and must be baked again.** `RandomWalkConfig::maxBounces` and `SceneRenderParams::maxRwBounces` default to 4096 and act as a safety limit only. `BssrdfTrainTarget` values can exceed 1 when few walks are averaged. GPU baking is about ten times slower than with the truncated walk, and chooses the number of steps per submission from the measured time.
+
 ## Limits to consider
 
 - The renderer supplies thickness, curvature, visibility and lighting. The five calibration shapes approximate local geometry. Check quality on your own models.
