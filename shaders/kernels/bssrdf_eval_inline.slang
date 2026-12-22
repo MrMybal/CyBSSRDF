@@ -43,8 +43,8 @@ struct EvalInlinePC {
 
 [shader("compute")]
 [numthreads(64, 1, 1)]
-void mainEvalInline(uint3 tid : SV_DispatchThreadID) {
-    uint s = tid.x;
+void mainEvalInline(uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_GroupThreadID) {
+    uint s = cynnlLinearThreadIndex(groupId, groupThreadId, 64u); // the dispatch may be folded into rows
     if (s >= pc.sampleCount) {
         return;
     }

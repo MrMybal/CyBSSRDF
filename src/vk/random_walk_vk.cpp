@@ -42,6 +42,12 @@ struct BssrdfLossGradPC {
 };
 static_assert(sizeof(BssrdfLossGradPC) == 56, "BssrdfLossGradPC layout mismatch");
 
+// Threads per group of both kernels. dispatchLinear folds large counts into rows within the device limits; the
+// kernels rebuild the query index with cynnlLinearThreadIndex.
+constexpr uint64_t workgroupCount(uint32_t sampleCount) noexcept {
+    return (static_cast<uint64_t>(sampleCount) + 63u) / 64u;
+}
+
 } // namespace
 
 Result<VkRandomWalkGenerator> VkRandomWalkGenerator::create(const cynnl::vk::VkContext& ctx,
@@ -116,7 +122,7 @@ Status VkRandomWalkGenerator::recordGenerate(VkCommandBuffer cmd,
     if (auto st = kernel_.bind(cmd, bufs, &pc, sizeof(pc), &arena_, cynnl::vk::BindingHint::Transient); !st.ok()) {
         return st;
     }
-    kernel_.dispatch(cmd, (sampleCount + 63u) / 64u, 1u, 1u);
+    kernel_.dispatchLinear(cmd, workgroupCount(sampleCount));
     return Status::success();
 }
 
@@ -152,7 +158,7 @@ Status VkRandomWalkGenerator::recordEstimateFixed(VkCommandBuffer cmd,
     if (auto st = kernel_.bind(cmd, bufs, &pc, sizeof(pc), &arena_, cynnl::vk::BindingHint::Transient); !st.ok()) {
         return st;
     }
-    kernel_.dispatch(cmd, (sampleCount + 63u) / 64u, 1u, 1u);
+    kernel_.dispatchLinear(cmd, workgroupCount(sampleCount));
     return Status::success();
 }
 
@@ -223,7 +229,7 @@ Status VkBssrdfLossGradKernel::recordLossAndGrad(VkCommandBuffer cmd,
     if (auto st = kernel_.bind(cmd, bufs, &pc, sizeof(pc), &arena_, cynnl::vk::BindingHint::Transient); !st.ok()) {
         return st;
     }
-    kernel_.dispatch(cmd, (sampleCount + 63u) / 64u, 1u, 1u);
+    kernel_.dispatchLinear(cmd, workgroupCount(sampleCount));
     return Status::success();
 }
 

@@ -33,8 +33,8 @@ struct BssrdfLossGradPC {
 
 [shader("compute")]
 [numthreads(64, 1, 1)]
-void mainBssrdfLossGrad(uint3 tid : SV_DispatchThreadID) {
-    uint idx = tid.x;
+void mainBssrdfLossGrad(uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_GroupThreadID) {
+    uint idx = cynnlLinearThreadIndex(groupId, groupThreadId, 64u); // the dispatch may be folded into rows
     if (idx >= pc.sampleCount) {
         return;
     }

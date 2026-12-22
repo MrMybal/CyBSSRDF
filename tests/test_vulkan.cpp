@@ -18,6 +18,7 @@
 #include "cynnl/core/parity.hpp"
 #include "cynnl/core/thread_pool.hpp"
 #include "cynnl/vk/buffer.hpp"
+#include "cynnl/vk/compute_kernel.hpp"
 #include "cynnl/vk/headless_host.hpp"
 #include "cynnl/vk/profiler.hpp"
 
@@ -25,6 +26,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -331,6 +333,134 @@ void testReferenceWalkEnergyGpu(cynnl::vk::HeadlessHost& host, const cybssrdf::v
             CHECK(exits > 0.9995, "the GPU loses no walk without absorption");
         }
     }
+}
+
+// Dispatches recorded by the contexts created with recordingContext()
+struct DispatchRecorder {
+    static inline PFN_vkGetInstanceProcAddr getInstanceProc = nullptr;
+    static inline PFN_vkGetDeviceProcAddr getDeviceProc = nullptr;
+    static inline PFN_vkCmdDispatch dispatch = nullptr;
+    static inline std::vector<std::array<uint32_t, 3>> calls;
+    static inline bool execute = true;
+
+    static VKAPI_ATTR void VKAPI_CALL hookDispatch(VkCommandBuffer cmd, uint32_t x, uint32_t y, uint32_t z) {
+        calls.push_back({x, y, z});
+        if (execute) {
+            dispatch(cmd, x, y, z);
+        }
+    }
+    static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL hookDeviceProc(VkDevice device, const char* name) {
+        const auto fn = getDeviceProc(device, name);
+        if (std::string_view(name) == "vkCmdDispatch") {
+            dispatch = reinterpret_cast<PFN_vkCmdDispatch>(fn);
+            return reinterpret_cast<PFN_vkVoidFunction>(&hookDispatch);
+        }
+        return fn;
+    }
+    static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL hookInstanceProc(VkInstance instance, const char* name) {
+        const auto fn = getInstanceProc(instance, name);
+        if (std::string_view(name) == "vkGetDeviceProcAddr") {
+            getDeviceProc = reinterpret_cast<PFN_vkGetDeviceProcAddr>(fn);
+            return reinterpret_cast<PFN_vkVoidFunction>(&hookDeviceProc);
+        }
+        return fn;
+    }
+};
+
+// Vulkan only guarantees 65 535 workgroups per dimension, that is 4 194 240 queries for our 64-thread kernels
+void testLargeBatches(cynnl::vk::HeadlessHost& host, const cybssrdf::vk::IShaderBinarySource* shaderSrc) {
+    std::printf("[TEST-VK] Batches beyond the workgroup limit...\n");
+    using namespace cybssrdf;
+    auto ext = host.externalContext();
+    DispatchRecorder::getInstanceProc = ext.getInstanceProcAddr;
+    ext.getInstanceProcAddr = &DispatchRecorder::hookInstanceProc;
+    const auto ctx = cynnl::vk::VkContext::create(ext).value();
+
+    auto model = BssrdfModel::create(ModelPreset::Tiny, MaterialPreset::HumanSkin, 7ull).value();
+    vk::VkBssrdfSessionCreateInfo info{};
+    info.backend = Backend::GpuFp16;
+    info.shaderSource = shaderSrc;
+    auto sess = vk::VkBssrdfSession::create(ctx, model, info).value();
+    CHECK(sess.uploadWeightsSync(host.queue(), host.commandPool(), model).ok(), "upload weights");
+    auto rwGen = vk::VkRandomWalkGenerator::create(ctx, shaderSrc).value();
+    auto lossGrad = vk::VkBssrdfLossGradKernel::create(ctx, shaderSrc).value();
+
+    constexpr uint32_t kCount = 1000u; // 16 workgroups
+    std::vector<vk::FixedQueryRecord> recs(kCount);
+    for (uint32_t i = 0u; i < kCount; ++i) {
+        recs[i].geom.shape = i % 5u;
+        recs[i].geom.thickness = 0.1f + 0.001f * static_cast<float>(i);
+    }
+    auto makeBuffer = [&](VkDeviceSize bytesPerQuery) {
+        return cynnl::vk::GpuBuffer::create(
+            ctx, kCount * bytesPerQuery, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT).value();
+    };
+    auto queries = makeBuffer(sizeof(vk::FixedQueryRecord));
+    auto features = makeBuffer(kFeatureDim * sizeof(float));
+    auto targets = makeBuffer(sizeof(BssrdfTrainTarget));
+    auto raw = makeBuffer(kOutputDim * sizeof(float));
+    auto grads = makeBuffer(kOutputDim * sizeof(float));
+    auto losses = makeBuffer(4u * sizeof(float));
+    CHECK(queries.uploadHost(recs.data(), recs.size() * sizeof(recs[0])).ok(), "upload queries");
+
+    struct Kernel {
+        const char* name;
+        cynnl::vk::GpuBuffer* out;
+        size_t floatsPerQuery;
+        std::function<Status(VkCommandBuffer, uint32_t)> record;
+    };
+    const RandomWalkConfig cfg{};
+    std::vector<Kernel> kernels = {
+        {"random queries", &targets, 16u, [&](VkCommandBuffer cmd, uint32_t n) {
+            return rwGen.recordGenerate(cmd, features.slice(), targets.slice(), n, 2u, MaterialPreset::Universal, 5ull, cfg);
+        }},
+        {"fixed queries", &targets, 16u, [&](VkCommandBuffer cmd, uint32_t n) {
+            return rwGen.recordEstimateFixed(cmd, queries.slice(), features.slice(), targets.slice(), n, 2u, 5ull, cfg);
+        }},
+        {"inline, buffers", &raw, kOutputDim, [&](VkCommandBuffer cmd, uint32_t n) {
+            return sess.recordEvalInline(cmd, features.slice(), raw.slice(), n, false, false, false);
+        }},
+        {"inline, addresses", &raw, kOutputDim, [&](VkCommandBuffer cmd, uint32_t n) {
+            return sess.recordEvalInline(cmd, features.slice(), raw.slice(), n, true, false, false);
+        }},
+        {"loss gradient", &grads, kOutputDim, [&](VkCommandBuffer cmd, uint32_t n) {
+            return lossGrad.recordLossAndGrad(cmd, raw.slice(), targets.slice(), grads.slice(), losses.slice(), n);
+        }},
+    };
+    const uint32_t deviceLimit = ctx.limits().maxComputeWorkGroupCount[0];
+    for (const Kernel& k : kernels) {
+        auto run = [&](uint32_t count, uint32_t limitForTest, bool execute) {
+            cynnl::vk::setMaxGroupCountXOverrideForTesting(limitForTest);
+            DispatchRecorder::execute = execute;
+            DispatchRecorder::calls.clear();
+            Status st = Status::success();
+            auto sub = host.submitAndWait([&](VkCommandBuffer cmd) {
+                st = k.record(cmd, count);
+                ctx.barrierToHost(cmd);
+            });
+            cynnl::vk::setMaxGroupCountXOverrideForTesting(0u);
+            CHECK(sub.ok() && st.ok() && DispatchRecorder::calls.size() == 1u, "one dispatch recorded");
+            std::vector<uint32_t> bits(static_cast<size_t>(kCount) * k.floatsPerQuery);
+            CHECK(k.out->downloadHost(bits.data(), bits.size() * sizeof(uint32_t)).ok(), "download results");
+            return bits;
+        };
+        const auto reference = run(kCount, 0u, true);
+        // The same batch folded in rows of 3 workgroups gives the same bits
+        const auto folded = run(kCount, 3u, true);
+        const auto small = DispatchRecorder::calls[0];
+        // A batch above the real limit, recorded without being executed
+        (void)run(5'000'000u, 0u, false);
+        const auto large = DispatchRecorder::calls[0];
+        std::printf("  %-18s 1000 queries, 3 groups per row: %u x %u | 5 000 000 queries: %u x %u (device limit %u)\n",
+                    k.name, small[0], small[1], large[0], large[1], deviceLimit);
+        CHECK(small[0] <= 3u && small[0] * small[1] >= 16u, "a small batch folds into rows");
+        CHECK(folded == reference, "folding does not change the results");
+        CHECK(large[0] <= deviceLimit && static_cast<uint64_t>(large[0]) * large[1] >= 78125u,
+              "a large batch respects the device limit and covers every query");
+    }
+    DispatchRecorder::execute = true;
+    (void)cynnl::vk::VkContext::create(host.externalContext()); // loads the real functions again
 }
 
 // 4. The scene shader holds its own copy of the walk: its reference image must match the CPU one
@@ -721,6 +851,7 @@ int main(int argc, char** argv) {
     if (selected("inference")) testCpuGpuParity(host, src);
     if (selected("walk-reference")) testReferenceWalkGpuCpu(host, src);
     if (selected("walk-energy")) testReferenceWalkEnergyGpu(host, src);
+    if (selected("large-batches")) testLargeBatches(host, src);
     if (selected("scene-reference")) testSceneReferenceGpuCpu(host, src);
     if (selected("walk-parity")) testRandomWalkAndLossGpuParity(host, src);
     if (selected("bake-scene")) testGpuBakingAndBacklitScene(host, src);

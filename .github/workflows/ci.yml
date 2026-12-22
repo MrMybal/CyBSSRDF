@@ -98,4 +98,4 @@ jobs:
 
       # Every group but the GPU bake and its timing check, which need a real GPU
       - name: Test (energy, reference walk, parity)
-        run: ./build-vk/cybssrdf-tests-vulkan library inference walk scene-reference
+        run: ./build-vk/cybssrdf-tests-vulkan library inference walk large-batches scene-reference

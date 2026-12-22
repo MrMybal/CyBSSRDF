@@ -275,7 +275,8 @@ Status VkBssrdfSession::recordEvalInline(VkCommandBuffer cmd,
     pc.outputDecoded = outputDecoded ? 1u : 0u;
     pc.net = bdaAddrs_;
 
-    const uint32_t groups = (sampleCount + 63u) / 64u;
+    // Folded into rows beyond the workgroup limit of the device; the kernel rebuilds the query index
+    const uint64_t groups = (static_cast<uint64_t>(sampleCount) + 63u) / 64u;
     if (useBda && bdaInlineActive_) {
         const bool useCv = preferCoopVec && ensureCoopVecKernel(
             kInlineBdaCoopVec_, "eval_inline_bda_coopvec", 3u, sizeof(EvalInlinePC));
@@ -284,7 +285,7 @@ Status VkBssrdfSession::recordEvalInline(VkCommandBuffer cmd,
         if (auto st = k.bind(cmd, bufs, &pc, sizeof(pc), &arena_, cynnl::vk::BindingHint::Transient); !st.ok()) {
             return st;
         }
-        k.dispatch(cmd, groups, 1u, 1u);
+        k.dispatchLinear(cmd, groups);
         return Status::success();
     }
 
@@ -308,7 +309,7 @@ Status VkBssrdfSession::recordEvalInline(VkCommandBuffer cmd,
     if (auto st = k.bind(cmd, bufs, &pc, sizeof(pc), &arena_, cynnl::vk::BindingHint::Transient); !st.ok()) {
         return st;
     }
-    k.dispatch(cmd, groups, 1u, 1u);
+    k.dispatchLinear(cmd, groups);
     return Status::success();
 }
 
