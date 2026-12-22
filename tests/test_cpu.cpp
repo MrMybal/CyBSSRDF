@@ -26,11 +26,22 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <limits>
 #include <filesystem>
+#include <iterator>
+#include <limits>
 #include <span>
 #include <string_view>
 #include <vector>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace {
 
@@ -118,6 +129,77 @@ void testSerializerCrc32() {
     CHECK(fileLoaded.ok(), "loadModelFromFile succeeded");
     std::error_code ec;
     std::filesystem::remove(tmpFile, ec);
+}
+
+// A save that fails must leave the previous file as it was, and no temporary file behind
+void testFailedSaveKeepsOldFile() {
+    std::printf("[TEST] A failed save keeps the previous file...\n");
+    using namespace cybssrdf;
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "cybssrdf_save_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir);
+    const fs::path file = dir / fs::path(u8"modèle.cybssrdf");
+    const auto oldModel = BssrdfModel::create(ModelPreset::Tiny, MaterialPreset::HumanSkin, 1ull).value();
+    const auto newModel = BssrdfModel::create(ModelPreset::Balanced, MaterialPreset::Jade, 2ull).value();
+    auto presetOnDisk = [&]() {
+        const auto m = loadModelFromFile(file);
+        return m.ok() ? m.value().preset() : ModelPreset::Custom;
+    };
+    auto fileCount = [&]() { return std::distance(fs::directory_iterator(dir), fs::directory_iterator{}); };
+
+    CHECK(saveModelToFile(oldModel, file).ok() && presetOnDisk() == ModelPreset::Tiny, "first save");
+    CHECK(saveModelToFile(newModel, file).ok() && presetOnDisk() == ModelPreset::Balanced, "a save replaces the file");
+    CHECK(saveModelToFile(oldModel, file).ok() && presetOnDisk() == ModelPreset::Tiny, "and again");
+    CHECK(fileCount() == 1, "a successful save leaves one file");
+
+    // The destination cannot be replaced by a file: it must not be deleted either
+    const fs::path folder = dir / "folder";
+    fs::create_directories(folder);
+    const bool folderSaved = saveModelToFile(newModel, folder).ok();
+    std::printf("  over an empty folder: save %s, folder %s\n", folderSaved ? "done" : "refused",
+                fs::is_directory(folder) ? "kept" : "DELETED");
+    CHECK(!folderSaved && fs::is_directory(folder), "an empty folder at the destination is not deleted");
+    CHECK(fileCount() == 2, "no temporary file after a refused save");
+
+#if defined(_WIN32)
+    // Another program holds a file open. Without FILE_SHARE_DELETE, Windows refuses to rename or replace it.
+    auto hold = [](const fs::path& p) {
+        return CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    };
+    {
+        fs::path temporary = file;
+        temporary += ".tmp"; // the name every save used to go through
+        const HANDLE other = hold(temporary);
+        const bool saved = saveModelToFile(newModel, file).ok();
+        std::printf("  temporary file held by another program: save %s, model %s\n", saved ? "done" : "refused",
+                    fs::exists(file) ? "present" : "LOST");
+        CHECK(presetOnDisk() == (saved ? ModelPreset::Balanced : ModelPreset::Tiny), "the model on disk is not lost");
+        CloseHandle(other);
+        fs::remove(temporary, ec);
+        CHECK(saveModelToFile(oldModel, file).ok(), "save again");
+    }
+    {
+        const HANDLE other = hold(file);
+        const bool saved = saveModelToFile(newModel, file).ok();
+        CloseHandle(other);
+        std::printf("  destination held by another program: save %s, model %s\n", saved ? "done" : "refused",
+                    fs::exists(file) ? "present" : "LOST");
+        CHECK(!saved && presetOnDisk() == ModelPreset::Tiny, "a file in use keeps its content and the error is reported");
+    }
+    {
+        const auto write = fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write;
+        fs::permissions(file, write, fs::perm_options::remove);
+        const bool saved = saveModelToFile(newModel, file).ok();
+        std::printf("  read-only destination: save %s\n", saved ? "done" : "refused");
+        CHECK(!saved && presetOnDisk() == ModelPreset::Tiny, "a read-only file is not replaced");
+        fs::permissions(file, write, fs::perm_options::add);
+    }
+    CHECK(fileCount() == 2, "no temporary file after the failed saves");
+#endif
+    fs::remove_all(dir, ec);
 }
 
 // Lengths: presets in centimetres by default, results independent of the unit, unit recorded in model files
@@ -907,6 +989,7 @@ int main(int argc, char** argv) {
     const TestGroup groups[] = {
         {"serializer", testSerializerCrc32},
         {"networks", testUnsupportedNetworksRefused},
+        {"failed-save", testFailedSaveKeepsOldFile},
         {"units", testLengthUnits},
         {"lobes", testLobePdfIntegral},
         {"loss", testLossGradientFiniteDiff},
