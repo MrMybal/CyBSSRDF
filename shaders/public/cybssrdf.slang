@@ -296,6 +296,11 @@ public float3 cybssrdfSampleHG(float3 dir, float g, float u1, float u2) {
 // ---------------------------------------------------------------------------
 // Analytical calibration geometries (exact match with geometry.cpp)
 // ---------------------------------------------------------------------------
+// Keeps the squares of the intersection code finite. The upper bound is flat for any mean free path.
+float cybssrdfClampRadius(float radius) {
+    return clamp(radius, CYBSSRDF_MIN_LENGTH, 1.0 / CYBSSRDF_MIN_LENGTH);
+}
+
 public CyBssrdfLocalGeometry cybssrdfDescribeGeometry(CyBssrdfGeometryParams geom) {
     CyBssrdfLocalGeometry d;
     d.kappa1 = 0.0;
@@ -307,7 +312,7 @@ public CyBssrdfLocalGeometry cybssrdfDescribeGeometry(CyBssrdfGeometryParams geo
         d.thickness = h;
         d.thicknessAvg = 0.2 * h + 0.8 * (h / 0.8660254);
     } else if (geom.shape == CYBSSRDF_SHAPE_SPHERE) {
-        float r = max(geom.radius, CYBSSRDF_MIN_LENGTH);
+        float r = cybssrdfClampRadius(geom.radius);
         d.kappa1 = 1.0 / r;
         d.kappa2 = 1.0 / r;
         d.thickness = 2.0 * r;
@@ -323,7 +328,7 @@ public CyBssrdfLocalGeometry cybssrdfDescribeGeometry(CyBssrdfGeometryParams geo
         d.thickness = h;
         d.thicknessAvg = 0.2 * (h + min(tPx, 4.0 * h) + tNx + 2.0 * tY);
     } else if (geom.shape == CYBSSRDF_SHAPE_CYLINDER) {
-        float r = max(geom.radius, CYBSSRDF_MIN_LENGTH);
+        float r = cybssrdfClampRadius(geom.radius);
         float c30 = 0.8660254;
         d.kappa1 = 1.0 / r;
         d.kappa2 = 0.0;
@@ -363,7 +368,7 @@ public CyBssrdfBoundaryHit cybssrdfIntersectInterior(CyBssrdfGeometryParams geom
     best.outwardNormal = float3(0.0, 0.0, 1.0);
 
     if (geom.shape == CYBSSRDF_SHAPE_SPHERE) {
-        float r = max(geom.radius, CYBSSRDF_MIN_LENGTH);
+        float r = cybssrdfClampRadius(geom.radius);
         float b = origin.x * dir.x + origin.y * dir.y + (origin.z + r) * dir.z;
         float c = origin.x * origin.x + origin.y * origin.y + origin.z * (origin.z + 2.0 * r);
         best.hit = true;
@@ -371,7 +376,7 @@ public CyBssrdfBoundaryHit cybssrdfIntersectInterior(CyBssrdfGeometryParams geom
         best.position = origin + dir * best.t;
         best.outwardNormal = normalize(float3(best.position.x, best.position.y, best.position.z + r));
     } else if (geom.shape == CYBSSRDF_SHAPE_CYLINDER) {
-        float r = max(geom.radius, CYBSSRDF_MIN_LENGTH);
+        float r = cybssrdfClampRadius(geom.radius);
         float a = dir.x * dir.x + dir.z * dir.z;
         if (a > 1e-10) { // otherwise parallel to the axis
             float b = origin.x * dir.x + (origin.z + r) * dir.z;
@@ -399,6 +404,12 @@ public CyBssrdfBoundaryHit cybssrdfIntersectInterior(CyBssrdfGeometryParams geom
 // ---------------------------------------------------------------------------
 // 16-float feature packing (exact match with features.cpp)
 // ---------------------------------------------------------------------------
+// 0 for a very thin object, 1 for one with nothing behind it. The upper bound keeps infinity / infinity out.
+public float cybssrdfThicknessFeature(float thickness, float dRef) {
+    float t = min(max(0.0, thickness), CYBSSRDF_INFINITE_THICKNESS);
+    return t / (t + dRef);
+}
+
 public void cybssrdfPackFeatures(CyBssrdfSurfaceQuery q, out float inVec[CYNNL_MAX_HIDDEN]) {
     for (uint i = 0u; i < CYNNL_MAX_HIDDEN; ++i) {
         inVec[i] = 0.0;
@@ -423,10 +434,8 @@ public void cybssrdfPackFeatures(CyBssrdfSurfaceQuery q, out float inVec[CYNNL_M
     inVec[9]  = tanh(k2d);
     inVec[10] = tanh(0.5 * (k1d + k2d));
 
-    float thick = max(0.0, q.geom.thickness);
-    float thickAvg = max(0.0, q.geom.thicknessAvg);
-    inVec[11] = thick / (thick + dRef);
-    inVec[12] = thickAvg / (thickAvg + dRef);
+    inVec[11] = cybssrdfThicknessFeature(q.geom.thickness, dRef);
+    inVec[12] = cybssrdfThicknessFeature(q.geom.thicknessAvg, dRef);
 
     float3 v = normalize(q.viewLocal);
     inVec[13] = clamp(v.z, 0.0, 1.0);
@@ -563,7 +572,7 @@ public CyBssrdfDecodedParams cybssrdfEvalBurley(CyBssrdfSurfaceQuery q) {
 
     float cosO = clamp(q.viewLocal.z, 0.0, 1.0);
     float t12 = 1.0 - cybssrdfFresnelDielectric(cosO, q.optical.ior);
-    float thick = max(q.geom.thickness, 0.0);
+    float thick = min(max(q.geom.thickness, 0.0), CYBSSRDF_INFINITE_THICKNESS);
 
     float3 front = clamp(rho * t12, 0.0, 0.99);
     float3 rawBack = rho * t12 * 0.20 * exp(-thick / max(q.optical.meanFreePath, float3(CYBSSRDF_MIN_LENGTH)));

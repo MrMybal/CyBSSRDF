@@ -13,6 +13,11 @@ namespace cybssrdf {
 
 namespace {
 
+// Keeps the squares of the intersection code finite. The upper bound is flat for any mean free path.
+float clampRadius(float radius) noexcept {
+    return std::clamp(radius, kMinLength, 1.0f / kMinLength);
+}
+
 // Distance along a ray to the far side of a sphere (a = 1) or of a cylinder, where a t^2 + 2 b t + c = 0 and c is
 // the signed distance to the surface times about 2 r. The two forms of the root avoid cancellation; the result is
 // 0 for a point that rounding left outside and that heads out.
@@ -43,7 +48,7 @@ LocalGeometryDescriptor describeGeometry(const GeometryParams& geom) noexcept {
         break;
     }
     case GeometryShape::Sphere: {
-        const float r = std::max(geom.radius, kMinLength);
+        const float r = clampRadius(geom.radius);
         d.kappa1 = 1.0f / r;
         d.kappa2 = 1.0f / r;
         d.thickness = 2.0f * r;
@@ -68,7 +73,7 @@ LocalGeometryDescriptor describeGeometry(const GeometryParams& geom) noexcept {
         break;
     }
     case GeometryShape::Cylinder: {
-        const float r = std::max(geom.radius, kMinLength);
+        const float r = clampRadius(geom.radius);
         d.kappa1 = 1.0f / r;
         d.kappa2 = 0.0f;
         d.thickness = 2.0f * r;
@@ -135,7 +140,7 @@ BoundaryHit intersectInteriorBoundary(const GeometryParams& geom,
 
     case GeometryShape::Sphere: {
         // Sphere centered at C = (0, 0, -R), radius R
-        const float r = std::max(geom.radius, kMinLength);
+        const float r = clampRadius(geom.radius);
         const float b = origin.x * dir.x + origin.y * dir.y + (origin.z + r) * dir.z;
         const float c = origin.x * origin.x + origin.y * origin.y + origin.z * (origin.z + 2.0f * r);
         best.hit = true;
@@ -147,7 +152,7 @@ BoundaryHit intersectInteriorBoundary(const GeometryParams& geom,
 
     case GeometryShape::Cylinder: {
         // Infinite cylinder along Y centered at (0, *, -R), radius R
-        const float r = std::max(geom.radius, kMinLength);
+        const float r = clampRadius(geom.radius);
         const float a = dir.x * dir.x + dir.z * dir.z;
         if (a > 1e-10f) { // otherwise parallel to the axis
             const float b = origin.x * dir.x + (origin.z + r) * dir.z;
@@ -167,7 +172,7 @@ BoundaryHit intersectInteriorBoundary(const GeometryParams& geom,
 bool isInsideGeometry(const GeometryParams& geom, const Vec3& p) noexcept {
     const float tol = 1e-5f;
     const float h = std::max(geom.thickness, kMinLength);
-    const float r = std::max(geom.radius, kMinLength);
+    const float r = clampRadius(geom.radius);
     switch (static_cast<GeometryShape>(geom.shape)) {
     case GeometryShape::SemiInfiniteSlab:
         return p.z <= tol * std::max(std::abs(p.x), std::abs(p.y));

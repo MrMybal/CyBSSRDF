@@ -28,6 +28,7 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -366,6 +367,40 @@ void testReferenceWalkScaleGpu(cynnl::vk::HeadlessHost& host, const cybssrdf::vk
         }
         std::printf("  lengths x 2^%-3d: %u of %u queries differ\n", exponent, different, kQueries);
         CHECK(different == 0u, "the GPU walk does not depend on the scale");
+    }
+}
+
+// Infinite thickness or radius: the shader gives finite features and targets, those of a half-space
+void testInfiniteLengthsGpu(cynnl::vk::HeadlessHost& host, const cybssrdf::vk::IShaderBinarySource* shaderSrc) {
+    std::printf("[TEST-VK] Infinite thickness and radius on the GPU...\n");
+    using namespace cybssrdf;
+    auto rwGen = vk::VkRandomWalkGenerator::create(host.ctx(), shaderSrc).value();
+    constexpr uint32_t kRecords = 256u;
+    std::vector<vk::FixedQueryRecord> recs(5u * kRecords);
+    for (size_t i = 0u; i < recs.size(); ++i) {
+        recs[i].geom.shape = static_cast<uint32_t>(i / kRecords);
+        recs[i].geom.thickness = std::numeric_limits<float>::infinity();
+        recs[i].geom.radius = std::numeric_limits<float>::infinity();
+    }
+    std::vector<float> features;
+    const auto targets = estimateOnGpu(host, rwGen, recs, 256u, 9ull, {}, &features);
+    double flat = 0.0;
+    for (uint32_t shape = 0u; shape < 5u; ++shape) {
+        double front = 0.0, back = 0.0;
+        uint32_t wrong = 0u;
+        for (size_t i = shape * kRecords; i < (shape + 1u) * kRecords; ++i) {
+            front += targets[i].targetFrontRgb[0] / kRecords;
+            back += targets[i].targetBackRgb[0] / kRecords;
+        }
+        for (uint32_t f = 0u; f < kFeatureDim; ++f) {
+            const float gap = std::abs(features[shape * kRecords * kFeatureDim + f] - features[f]);
+            wrong += (gap < 1e-6f) ? 0u : 1u; // counts a NaN
+        }
+        flat = (shape == 0u) ? front : flat;
+        std::printf("  shape %u: thickness feature %.7f, wrong features %u | R = %.4f, T = %.4f\n",
+                    shape, features[shape * kRecords * kFeatureDim + 11u], wrong, front, back);
+        CHECK(wrong == 0u, "infinite shapes have the features of a half-space on the GPU");
+        CHECK(std::abs(front - flat) < 0.015 && back == 0.0, "infinite shapes reflect like a half-space on the GPU");
     }
 }
 
@@ -886,6 +921,7 @@ int main(int argc, char** argv) {
     if (selected("walk-reference")) testReferenceWalkGpuCpu(host, src);
     if (selected("walk-energy")) testReferenceWalkEnergyGpu(host, src);
     if (selected("walk-scale")) testReferenceWalkScaleGpu(host, src);
+    if (selected("walk-infinite")) testInfiniteLengthsGpu(host, src);
     if (selected("large-batches")) testLargeBatches(host, src);
     if (selected("scene-reference")) testSceneReferenceGpuCpu(host, src);
     if (selected("walk-parity")) testRandomWalkAndLossGpuParity(host, src);

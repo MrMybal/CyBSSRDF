@@ -26,6 +26,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <filesystem>
 #include <span>
 #include <string_view>
@@ -772,6 +773,53 @@ void testScaleInvariance() {
     }
 }
 
+// An engine may describe an opaque object by an infinite thickness, and a flat one by an infinite radius
+void testInfiniteLengths() {
+    std::printf("[TEST] Infinite thickness and radius...\n");
+    using namespace cybssrdf;
+    const float inf = std::numeric_limits<float>::infinity();
+    const Vec3 view{0.0f, 0.0f, 1.0f};
+    const OpticalParams skin = getMaterialPreset(MaterialPreset::HumanSkin);
+    const auto halfSpace = packFeatures(LocalSurfaceQuery{skin, describeGeometry({}), view});
+    CHECK(halfSpace[11] == 1.0f && halfSpace[12] == 1.0f, "a half-space has the largest thickness features");
+
+    const auto model = BssrdfModel::create(ModelPreset::Tiny, MaterialPreset::HumanSkin, 5ull).value();
+    auto neural = CpuBssrdfSession::create(&model).value();
+    CpuBssrdfSessionCreateInfo info{};
+    info.backend = Backend::AnalyticalBurley;
+    auto burley = CpuBssrdfSession::create(nullptr, info).value();
+    for (const float thickness : {inf, std::numeric_limits<float>::max(), 1e6f}) {
+        const LocalSurfaceQuery q{skin, {0.0f, 0.0f, thickness, thickness}, view};
+        const auto f = packFeatures(q);
+        std::printf("  thickness %.3g: features 11 and 12 = %.7f, %.7f\n", thickness, f[11], f[12]);
+        CHECK(std::abs(f[11] - 1.0f) < 1e-6f && std::abs(f[12] - 1.0f) < 1e-6f, "an infinite thickness gives 1");
+        for (CpuBssrdfSession* session : {&neural, &burley}) {
+            const auto r = session->evalRealTime(q).value();
+            const float sum = r.frontReflectance.x + r.backlitTransmittance.x + r.lobe0RadiusWorld.x + r.lobe1ShiftWorld;
+            CHECK(std::isfinite(sum), "an infinite thickness gives finite results");
+        }
+    }
+
+    // The matching shapes behave like the half-space in the reference walk
+    const auto flat = estimateRandomWalkTarget(skin, {}, view, 1u << 16u, 3ull);
+    for (const GeometryShape shape : {GeometryShape::ThinSlab, GeometryShape::ThinWedge, GeometryShape::Sphere,
+                                      GeometryShape::Cylinder}) {
+        GeometryParams geom{};
+        geom.shape = static_cast<uint32_t>(shape);
+        geom.thickness = inf;
+        geom.radius = inf;
+        const auto f = packFeatures(LocalSurfaceQuery{skin, describeGeometry(geom), view});
+        const auto t = estimateRandomWalkTarget(skin, geom, view, 1u << 16u, 3ull);
+        std::printf("  shape %u: thickness features %.7f, %.7f | R = %.4f (half-space %.4f), T = %.4f\n",
+                    geom.shape, f[11], f[12], t.targetFrontRgb[0], flat.targetFrontRgb[0], t.targetBackRgb[0]);
+        for (uint32_t i = 0u; i < kFeatureDim; ++i) {
+            CHECK(std::abs(f[i] - halfSpace[i]) < 1e-6f, "infinite shapes have the features of a half-space");
+        }
+        CHECK(std::abs(t.targetFrontRgb[0] - flat.targetFrontRgb[0]) < 0.015f && t.targetBackRgb[0] == 0.0f,
+              "infinite shapes reflect like a half-space");
+    }
+}
+
 struct CountingExecutor final : public cynnl::IParallelExecutor {
     std::atomic<uint32_t> calls{0u};
     void run(uint32_t taskCount, TaskFn task, void* context) override {
@@ -866,6 +914,7 @@ int main(int argc, char** argv) {
         {"walk", testReferenceWalkUnbiased},
         {"energy", testReferenceWalkEnergy},
         {"scale", testScaleInvariance},
+        {"infinite", testInfiniteLengths},
         {"hooks", testCyngineHooks},
         {"bake", testCpuBakingConvergence},
     };
