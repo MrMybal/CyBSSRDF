@@ -4,6 +4,8 @@
 // GPU volumetric Random-Walk simulator generating millions of internal scattering paths/sec
 // directly into device-local feature [N * 16] and target [N] buffers for CyNNL 0.4.0 training.
 
+#include "../shared/training_ranges.h"
+
 import cybssrdf;
 
 struct RandomWalkGenPC {
@@ -47,69 +49,81 @@ float randRange(inout uint state, float lo, float hi) {
     return lo + (hi - lo) * rand01(state);
 }
 
+float randLogRange(inout uint state, float lo, float hi) {
+    return exp(randRange(state, log(lo), log(hi)));
+}
+
+// `value` varied by up to +/- `relative`, within the albedos used for training
+float varyAlbedo(inout uint state, float value, float relative) {
+    return clamp(value * randRange(state, 1.0 - relative, 1.0 + relative),
+                 CYBSSRDF_TRAIN_ALBEDO_MIN, CYBSSRDF_TRAIN_ALBEDO_MAX);
+}
+
+// Same draws as sampleTrainingQuery in random_walk.cpp; the ranges are in training_ranges.h
 void sampleTrainingQueryGpu(uint material, inout uint rng,
                             out CyBssrdfOpticalParams opt,
                             out CyBssrdfGeometryParams geom,
                             out float3 viewLocal)
 {
     if (material == CYBSSRDF_MAT_UNIVERSAL) {
-        float uMat = rand01(rng);
-        if (uMat < 0.78) {
-            uint idx = pcgNext(rng) % 5u;
-            opt = cybssrdfGetMaterialPreset(idx);
-            if (rand01(rng) < 0.5) {
-                opt.diffuseAlbedo.x = clamp(opt.diffuseAlbedo.x * randRange(rng, 0.90, 1.10), 0.05, 0.97);
-                opt.diffuseAlbedo.y = clamp(opt.diffuseAlbedo.y * randRange(rng, 0.90, 1.10), 0.05, 0.97);
-                opt.diffuseAlbedo.z = clamp(opt.diffuseAlbedo.z * randRange(rng, 0.90, 1.10), 0.05, 0.97);
-                opt.meanFreePath.x = max(1e-2, opt.meanFreePath.x * exp(randRange(rng, -0.25, 0.25)));
-                opt.meanFreePath.y = max(1e-2, opt.meanFreePath.y * exp(randRange(rng, -0.25, 0.25)));
-                opt.meanFreePath.z = max(1e-2, opt.meanFreePath.z * exp(randRange(rng, -0.25, 0.25)));
-                opt.anisotropy = clamp(opt.anisotropy + randRange(rng, -0.10, 0.10), -0.5, 0.90);
-                opt.ior = clamp(opt.ior + randRange(rng, -0.05, 0.05), 1.1, 1.75);
+        if (rand01(rng) < CYBSSRDF_TRAIN_PRESET_SHARE) {
+            opt = cybssrdfGetMaterialPreset(pcgNext(rng) % CYBSSRDF_TRAIN_PRESET_COUNT);
+            if (rand01(rng) < CYBSSRDF_TRAIN_VARIED_SHARE) {
+                [unroll]
+                for (uint c = 0u; c < 3u; ++c) {
+                    opt.diffuseAlbedo[c] = varyAlbedo(rng, opt.diffuseAlbedo[c], CYBSSRDF_TRAIN_VARIED_ALBEDO);
+                }
+                [unroll]
+                for (uint c = 0u; c < 3u; ++c) {
+                    float logMfp = randRange(rng, -CYBSSRDF_TRAIN_VARIED_LOG_MFP, CYBSSRDF_TRAIN_VARIED_LOG_MFP);
+                    opt.meanFreePath[c] = max(CYBSSRDF_TRAIN_MFP_FLOOR, opt.meanFreePath[c] * exp(logMfp));
+                }
+                float dg = randRange(rng, -CYBSSRDF_TRAIN_VARIED_ANISOTROPY, CYBSSRDF_TRAIN_VARIED_ANISOTROPY);
+                float dn = randRange(rng, -CYBSSRDF_TRAIN_VARIED_IOR, CYBSSRDF_TRAIN_VARIED_IOR);
+                opt.anisotropy = clamp(opt.anisotropy + dg, CYBSSRDF_TRAIN_ANISOTROPY_MIN, CYBSSRDF_TRAIN_ANISOTROPY_MAX);
+                opt.ior = clamp(opt.ior + dn, CYBSSRDF_TRAIN_IOR_MIN, CYBSSRDF_TRAIN_IOR_MAX);
             }
         } else {
-            // 1 mm to 2 cm, in centimetres like the presets
-            float baseMfp = exp(randRange(rng, log(0.10), log(2.0)));
-            opt.diffuseAlbedo = float3(
-                randRange(rng, 0.10, 0.96),
-                randRange(rng, 0.10, 0.96),
-                randRange(rng, 0.10, 0.96)
-            );
-            opt.meanFreePath = float3(
-                baseMfp * randRange(rng, 0.15, 1.0),
-                baseMfp * randRange(rng, 0.15, 1.0),
-                baseMfp * randRange(rng, 0.15, 1.0)
-            );
-            opt.anisotropy = randRange(rng, -0.2, 0.88);
-            opt.ior = randRange(rng, 1.20, 1.65);
+            float baseMfp = randLogRange(rng, CYBSSRDF_TRAIN_ANY_MFP_MIN, CYBSSRDF_TRAIN_ANY_MFP_MAX);
+            [unroll]
+            for (uint c = 0u; c < 3u; ++c) {
+                opt.diffuseAlbedo[c] = randRange(rng, CYBSSRDF_TRAIN_ANY_ALBEDO_MIN, CYBSSRDF_TRAIN_ANY_ALBEDO_MAX);
+            }
+            [unroll]
+            for (uint c = 0u; c < 3u; ++c) {
+                opt.meanFreePath[c] = baseMfp * randRange(rng, CYBSSRDF_TRAIN_ANY_MFP_RATIO_MIN, 1.0);
+            }
+            opt.anisotropy = randRange(rng, CYBSSRDF_TRAIN_ANY_ANISOTROPY_MIN, CYBSSRDF_TRAIN_ANY_ANISOTROPY_MAX);
+            opt.ior = randRange(rng, CYBSSRDF_TRAIN_ANY_IOR_MIN, CYBSSRDF_TRAIN_ANY_IOR_MAX);
         }
     } else {
         opt = cybssrdfGetMaterialPreset(material);
-        opt.diffuseAlbedo.x = clamp(opt.diffuseAlbedo.x * randRange(rng, 0.92, 1.08), 0.05, 0.97);
-        opt.diffuseAlbedo.y = clamp(opt.diffuseAlbedo.y * randRange(rng, 0.92, 1.08), 0.05, 0.97);
-        opt.diffuseAlbedo.z = clamp(opt.diffuseAlbedo.z * randRange(rng, 0.92, 1.08), 0.05, 0.97);
+        [unroll]
+        for (uint c = 0u; c < 3u; ++c) {
+            opt.diffuseAlbedo[c] = varyAlbedo(rng, opt.diffuseAlbedo[c], CYBSSRDF_TRAIN_PRESET_ALBEDO);
+        }
     }
 
     float dRef = cybssrdfReferenceMfp(opt);
-    uint shapeIdx = pcgNext(rng) % 5u;
+    uint shapeIdx = pcgNext(rng) % CYBSSRDF_TRAIN_SHAPE_COUNT;
     geom.shape = shapeIdx;
-    geom.radius = 1e6;
-    geom.thickness = 1e6;
+    geom.radius = CYBSSRDF_INFINITE_THICKNESS;
+    geom.thickness = CYBSSRDF_INFINITE_THICKNESS;
     geom.wedgeSlope = 0.25;
     geom.pad0 = 0.0; geom.pad1 = 0.0; geom.pad2 = 0.0; geom.pad3 = 0.0;
 
     if (shapeIdx == CYBSSRDF_SHAPE_THIN_SLAB) {
-        geom.thickness = dRef * exp(randRange(rng, log(0.15), log(12.0)));
+        geom.thickness = dRef * randLogRange(rng, CYBSSRDF_TRAIN_SLAB_THICKNESS_MIN, CYBSSRDF_TRAIN_SLAB_THICKNESS_MAX);
     } else if (shapeIdx == CYBSSRDF_SHAPE_SPHERE) {
-        geom.radius = dRef * exp(randRange(rng, log(0.35), log(20.0)));
+        geom.radius = dRef * randLogRange(rng, CYBSSRDF_TRAIN_SPHERE_RADIUS_MIN, CYBSSRDF_TRAIN_SPHERE_RADIUS_MAX);
     } else if (shapeIdx == CYBSSRDF_SHAPE_THIN_WEDGE) {
-        geom.thickness = dRef * exp(randRange(rng, log(0.15), log(6.0)));
-        geom.wedgeSlope = randRange(rng, 0.08, 0.70);
+        geom.thickness = dRef * randLogRange(rng, CYBSSRDF_TRAIN_WEDGE_THICKNESS_MIN, CYBSSRDF_TRAIN_WEDGE_THICKNESS_MAX);
+        geom.wedgeSlope = randRange(rng, CYBSSRDF_TRAIN_WEDGE_SLOPE_MIN, CYBSSRDF_TRAIN_WEDGE_SLOPE_MAX);
     } else if (shapeIdx == CYBSSRDF_SHAPE_CYLINDER) {
-        geom.radius = dRef * exp(randRange(rng, log(0.35), log(18.0)));
+        geom.radius = dRef * randLogRange(rng, CYBSSRDF_TRAIN_CYLINDER_RADIUS_MIN, CYBSSRDF_TRAIN_CYLINDER_RADIUS_MAX);
     }
 
-    float cosTheta = randRange(rng, 0.15, 1.0);
+    float cosTheta = randRange(rng, CYBSSRDF_TRAIN_VIEW_COSINE_MIN, 1.0);
     float sinTheta = sqrt(max(0.0, 1.0 - cosTheta * cosTheta));
     float phi = CYBSSRDF_TWO_PI * rand01(rng);
     viewLocal = float3(sinTheta * cos(phi), sinTheta * sin(phi), cosTheta);

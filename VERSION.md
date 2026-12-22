@@ -26,6 +26,7 @@ These changes are in the source tree and not in a numbered version yet. The mode
 - **Decoded output layout.** With `outputDecoded=true`, `recordEvalInline` now writes the green far-lobe fraction at index 4. It was missing. That slot held the weight of the second lobe, which is one minus the value at index 0: **code that reads index 4 must be updated**.
 - **Lighter Vulkan sessions.** The pipelines of the validation scene are built on the first `recordRenderScene` call instead of with every session. An application that does not draw this scene no longer needs the `render_scene_*` SPIR-V files. Keep `shaderSource` alive as long as the session, as before.
 - **A failed save keeps the previous model (B7).** When the final rename failed, `saveModelToFile` deleted the destination and tried again. A locked temporary file, held by an antivirus for instance, was enough to lose the old model, and an empty folder or a read-only file at the destination was replaced. The destination is now never deleted: the function returns an error and removes its temporary file, whose name is unique to each save. Error messages contain the path in UTF-8.
+- **Same training data on the CPU and on the GPU (B8).** For the `Universal` material, the CPU baker drew more random materials and varied the presets more widely than the GPU baker. Both now use the ranges of `shaders/shared/training_ranges.h`, which are those of the GPU: **`Universal` models baked on the CPU change**, those baked on the GPU do not.
 
 ## Limits to consider
 

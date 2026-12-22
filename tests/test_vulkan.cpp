@@ -521,6 +521,75 @@ void testInfiniteLengthsGpu(cynnl::vk::HeadlessHost& host, const cybssrdf::vk::I
     }
 }
 
+// The CPU and GPU bakers must learn from the same materials, shapes and views: compares the distribution of each
+// feature with a two-sample Kolmogorov-Smirnov test (largest gap between the two cumulative distributions)
+void testTrainingQueriesGpuCpu(cynnl::vk::HeadlessHost& host, const cybssrdf::vk::IShaderBinarySource* shaderSrc) {
+    std::printf("[TEST-VK] Training queries, GPU against CPU...\n");
+    using namespace cybssrdf;
+    const auto& ctx = host.ctx();
+    auto rwGen = vk::VkRandomWalkGenerator::create(ctx, shaderSrc).value();
+    constexpr uint32_t kQueries = 1u << 16u;
+    const VkDeviceSize featureBytes = static_cast<VkDeviceSize>(kQueries) * kFeatureDim * sizeof(float);
+    auto makeBuffer = [&](VkDeviceSize bytes) {
+        return cynnl::vk::GpuBuffer::create(
+            ctx, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT).value();
+    };
+    auto featureBuf = makeBuffer(featureBytes);
+    auto targetBuf = makeBuffer(static_cast<VkDeviceSize>(kQueries) * sizeof(BssrdfTrainTarget));
+    RandomWalkConfig cfg{};
+    cfg.maxBounces = 1u; // only the queries matter here
+
+    for (const MaterialPreset material : {MaterialPreset::Universal, MaterialPreset::HumanSkin, MaterialPreset::Jade}) {
+        Status st = Status::success();
+        auto sub = host.submitAndWait([&](VkCommandBuffer cmd) {
+            st = rwGen.recordGenerate(cmd, featureBuf.slice(), targetBuf.slice(), kQueries, 1u, material, 2026ull, cfg);
+            ctx.barrierToHost(cmd);
+        });
+        std::vector<float> gpu(static_cast<size_t>(kQueries) * kFeatureDim);
+        CHECK(sub.ok() && st.ok() && featureBuf.downloadHost(gpu.data(), featureBytes).ok(), "GPU training queries");
+        std::vector<float> cpu(gpu.size());
+        uint64_t rng = 0xB8ull;
+        for (uint32_t i = 0u; i < kQueries; ++i) {
+            LocalSurfaceQuery q{};
+            GeometryParams geom{};
+            sampleTrainingQuery(material, rng, q.optical, geom, q.viewLocal);
+            q.geom = describeGeometry(geom);
+            const auto f = packFeatures(q);
+            std::copy(f.begin(), f.end(), cpu.begin() + static_cast<size_t>(i) * kFeatureDim);
+        }
+
+        float worst = 0.0f;
+        uint32_t worstFeature = 0u;
+        for (uint32_t f = 0u; f < kFeatureDim; ++f) {
+            std::vector<float> a(kQueries), b(kQueries);
+            for (uint32_t i = 0u; i < kQueries; ++i) {
+                // Rounded, so that values equal up to the last bits of tanh or exp count as equal
+                a[i] = std::round(cpu[static_cast<size_t>(i) * kFeatureDim + f] * 1e5f);
+                b[i] = std::round(gpu[static_cast<size_t>(i) * kFeatureDim + f] * 1e5f);
+            }
+            std::sort(a.begin(), a.end());
+            std::sort(b.begin(), b.end());
+            float gap = 0.0f;
+            for (uint32_t i = 0u, j = 0u; i < kQueries && j < kQueries;) {
+                const float x = std::min(a[i], b[j]);
+                while (i < kQueries && a[i] <= x) ++i;
+                while (j < kQueries && b[j] <= x) ++j;
+                gap = std::max(gap, std::abs(static_cast<float>(i) - static_cast<float>(j)) / kQueries);
+            }
+            if (gap > worst) {
+                worst = gap;
+                worstFeature = f;
+            }
+        }
+        // Equal distributions exceed this once in a million times
+        const float limit = 2.69f * std::sqrt(2.0f / kQueries);
+        std::printf("  %-10s largest gap %.4f (feature %u, limit %.4f)\n", materialPresetName(material), worst,
+                    worstFeature, limit);
+        CHECK(worst < limit, "the CPU and the GPU draw the same training queries");
+    }
+}
+
 // Dispatches recorded by the contexts created with recordingContext()
 struct DispatchRecorder {
     static inline PFN_vkGetInstanceProcAddr getInstanceProc = nullptr;
@@ -1040,6 +1109,7 @@ int main(int argc, char** argv) {
     if (selected("walk-energy")) testReferenceWalkEnergyGpu(host, src);
     if (selected("walk-scale")) testReferenceWalkScaleGpu(host, src);
     if (selected("walk-infinite")) testInfiniteLengthsGpu(host, src);
+    if (selected("walk-queries")) testTrainingQueriesGpuCpu(host, src);
     if (selected("large-batches")) testLargeBatches(host, src);
     if (selected("scene-reference")) testSceneReferenceGpuCpu(host, src);
     if (selected("walk-parity")) testRandomWalkAndLossGpuParity(host, src);

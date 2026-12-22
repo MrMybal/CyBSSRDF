@@ -35,6 +35,8 @@ CyBSSRDF/
 │   ├── public/
 │   │   ├── cybssrdf.slang                   # Feature pack, decode, Mode 1/2, Burley, cynnlEvalInline
 │   │   └── cybssrdf_coopvec.slang           # Cooperative vector variant
+│   ├── shared/
+│   │   └── training_ranges.h                # Ranges of the random training queries, for C++ and Slang
 │   └── kernels/
 │       ├── random_walk_gen.slang            # GPU volumetric Random-Walk training dataset generator
 │       ├── bssrdf_loss_grad.slang           # GPU NLL + RelativeL2 + energy penalty dL/dOutput pass

@@ -5,6 +5,8 @@
 
 #include "cynnl/core/thread_pool.hpp"
 
+#include "training_ranges.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -25,6 +27,16 @@ inline float rand01(uint64_t& state) noexcept {
 
 inline float randRange(uint64_t& state, float lo, float hi) noexcept {
     return lo + (hi - lo) * rand01(state);
+}
+
+inline float randLogRange(uint64_t& state, float lo, float hi) noexcept {
+    return std::exp(randRange(state, std::log(lo), std::log(hi)));
+}
+
+// `value` varied by up to +/- `relative`, within the albedos used for training
+inline float varyAlbedo(uint64_t& state, float value, float relative) noexcept {
+    return std::clamp(value * randRange(state, 1.0f - relative, 1.0f + relative),
+                      CYBSSRDF_TRAIN_ALBEDO_MIN, CYBSSRDF_TRAIN_ALBEDO_MAX);
 }
 
 } // namespace
@@ -218,69 +230,77 @@ void sampleTrainingQuery(MaterialPreset material,
                          OpticalParams& outOptical,
                          GeometryParams& outGeom,
                          Vec3& outViewLocal) noexcept {
+    // Same draws as sampleTrainingQueryGpu in random_walk_gen.slang; the ranges are in training_ranges.h
     if (material == MaterialPreset::Universal) {
-        const float uMat = rand01(rngState);
-        if (uMat < 0.55f) {
-            // Sample around the 5 built-in physical presets with small jitter
-            const uint32_t idx = static_cast<uint32_t>(splitmix64(rngState) % 5ull);
+        if (rand01(rngState) < CYBSSRDF_TRAIN_PRESET_SHARE) {
+            const uint32_t idx = static_cast<uint32_t>(splitmix64(rngState) % CYBSSRDF_TRAIN_PRESET_COUNT);
             outOptical = getMaterialPreset(static_cast<MaterialPreset>(idx));
-            for (uint32_t c = 0u; c < 3u; ++c) {
-                outOptical.diffuseAlbedo[c] = std::clamp(
-                    outOptical.diffuseAlbedo[c] * randRange(rngState, 0.85f, 1.15f), 0.05f, 0.97f);
-                outOptical.meanFreePath[c] = std::max(
-                    1e-2f, outOptical.meanFreePath[c] * std::exp(randRange(rngState, -0.35f, 0.35f)));
+            if (rand01(rngState) < CYBSSRDF_TRAIN_VARIED_SHARE) {
+                for (uint32_t c = 0u; c < 3u; ++c) {
+                    outOptical.diffuseAlbedo[c] =
+                        varyAlbedo(rngState, outOptical.diffuseAlbedo[c], CYBSSRDF_TRAIN_VARIED_ALBEDO);
+                }
+                for (uint32_t c = 0u; c < 3u; ++c) {
+                    const float logMfp = randRange(rngState, -CYBSSRDF_TRAIN_VARIED_LOG_MFP, CYBSSRDF_TRAIN_VARIED_LOG_MFP);
+                    outOptical.meanFreePath[c] =
+                        std::max(CYBSSRDF_TRAIN_MFP_FLOOR, outOptical.meanFreePath[c] * std::exp(logMfp));
+                }
+                const float dg = randRange(rngState, -CYBSSRDF_TRAIN_VARIED_ANISOTROPY, CYBSSRDF_TRAIN_VARIED_ANISOTROPY);
+                const float dn = randRange(rngState, -CYBSSRDF_TRAIN_VARIED_IOR, CYBSSRDF_TRAIN_VARIED_IOR);
+                outOptical.anisotropy = std::clamp(outOptical.anisotropy + dg,
+                                                   CYBSSRDF_TRAIN_ANISOTROPY_MIN, CYBSSRDF_TRAIN_ANISOTROPY_MAX);
+                outOptical.ior = std::clamp(outOptical.ior + dn, CYBSSRDF_TRAIN_IOR_MIN, CYBSSRDF_TRAIN_IOR_MAX);
             }
-            outOptical.anisotropy = std::clamp(outOptical.anisotropy + randRange(rngState, -0.15f, 0.15f), -0.5f, 0.90f);
-            outOptical.ior = std::clamp(outOptical.ior + randRange(rngState, -0.06f, 0.06f), 1.1f, 1.75f);
         } else {
-            // Broad physical domain: 1 mm to 2 cm
-            const float baseMfp = std::exp(randRange(rngState, std::log(0.10f), std::log(2.0f)));
+            const float baseMfp = randLogRange(rngState, CYBSSRDF_TRAIN_ANY_MFP_MIN, CYBSSRDF_TRAIN_ANY_MFP_MAX);
             for (uint32_t c = 0u; c < 3u; ++c) {
-                outOptical.diffuseAlbedo[c] = randRange(rngState, 0.10f, 0.96f);
-                outOptical.meanFreePath[c] = baseMfp * randRange(rngState, 0.15f, 1.0f);
+                outOptical.diffuseAlbedo[c] =
+                    randRange(rngState, CYBSSRDF_TRAIN_ANY_ALBEDO_MIN, CYBSSRDF_TRAIN_ANY_ALBEDO_MAX);
             }
-            outOptical.anisotropy = randRange(rngState, -0.2f, 0.88f);
-            outOptical.ior = randRange(rngState, 1.20f, 1.65f);
+            for (uint32_t c = 0u; c < 3u; ++c) {
+                outOptical.meanFreePath[c] = baseMfp * randRange(rngState, CYBSSRDF_TRAIN_ANY_MFP_RATIO_MIN, 1.0f);
+            }
+            outOptical.anisotropy =
+                randRange(rngState, CYBSSRDF_TRAIN_ANY_ANISOTROPY_MIN, CYBSSRDF_TRAIN_ANY_ANISOTROPY_MAX);
+            outOptical.ior = randRange(rngState, CYBSSRDF_TRAIN_ANY_IOR_MIN, CYBSSRDF_TRAIN_ANY_IOR_MAX);
         }
     } else {
         outOptical = getMaterialPreset(material);
-        // Mild augmentation around the preset so the model generalizes across lighting/scale
         for (uint32_t c = 0u; c < 3u; ++c) {
-            outOptical.diffuseAlbedo[c] = std::clamp(
-                outOptical.diffuseAlbedo[c] * randRange(rngState, 0.92f, 1.08f), 0.05f, 0.97f);
+            outOptical.diffuseAlbedo[c] =
+                varyAlbedo(rngState, outOptical.diffuseAlbedo[c], CYBSSRDF_TRAIN_PRESET_ALBEDO);
         }
     }
 
     const float dRef = outOptical.referenceMfp();
-
-    // Sample across all 5 calibrated geometries (emphasizing thin slabs, wedges, spheres, cylinders)
-    const uint32_t shapeIdx = static_cast<uint32_t>(splitmix64(rngState) % 5ull);
+    const uint32_t shapeIdx = static_cast<uint32_t>(splitmix64(rngState) % CYBSSRDF_TRAIN_SHAPE_COUNT);
     outGeom = GeometryParams{};
     outGeom.shape = shapeIdx;
+    outGeom.thickness = kInfiniteThickness;
+    outGeom.radius = kInfiniteThickness;
     switch (static_cast<GeometryShape>(shapeIdx)) {
     case GeometryShape::SemiInfiniteSlab:
-        outGeom.thickness = 1e6f;
-        outGeom.radius = 1e6f;
         break;
-    case GeometryShape::ThinSlab:
-        // Log-uniform dimensionless thickness from 0.15 * dRef (paper-thin) to 12 * dRef (thick)
-        outGeom.thickness = dRef * std::exp(randRange(rngState, std::log(0.15f), std::log(12.0f)));
+    case GeometryShape::ThinSlab: // paper-thin to thick
+        outGeom.thickness =
+            dRef * randLogRange(rngState, CYBSSRDF_TRAIN_SLAB_THICKNESS_MIN, CYBSSRDF_TRAIN_SLAB_THICKNESS_MAX);
         break;
-    case GeometryShape::Sphere:
-        // Log-uniform radius from 0.35 * dRef (sharp fingertip/nose) to 20 * dRef (cheek)
-        outGeom.radius = dRef * std::exp(randRange(rngState, std::log(0.35f), std::log(20.0f)));
+    case GeometryShape::Sphere: // fingertip to cheek
+        outGeom.radius =
+            dRef * randLogRange(rngState, CYBSSRDF_TRAIN_SPHERE_RADIUS_MIN, CYBSSRDF_TRAIN_SPHERE_RADIUS_MAX);
         break;
     case GeometryShape::ThinWedge:
-        outGeom.thickness = dRef * std::exp(randRange(rngState, std::log(0.15f), std::log(6.0f)));
-        outGeom.wedgeSlope = randRange(rngState, 0.08f, 0.70f);
+        outGeom.thickness =
+            dRef * randLogRange(rngState, CYBSSRDF_TRAIN_WEDGE_THICKNESS_MIN, CYBSSRDF_TRAIN_WEDGE_THICKNESS_MAX);
+        outGeom.wedgeSlope = randRange(rngState, CYBSSRDF_TRAIN_WEDGE_SLOPE_MIN, CYBSSRDF_TRAIN_WEDGE_SLOPE_MAX);
         break;
     case GeometryShape::Cylinder:
-        outGeom.radius = dRef * std::exp(randRange(rngState, std::log(0.35f), std::log(18.0f)));
+        outGeom.radius =
+            dRef * randLogRange(rngState, CYBSSRDF_TRAIN_CYLINDER_RADIUS_MIN, CYBSSRDF_TRAIN_CYLINDER_RADIUS_MAX);
         break;
     }
 
-    // Cosine-hemisphere view direction (biased slightly away from grazing)
-    const float cosTheta = randRange(rngState, 0.15f, 1.0f);
+    const float cosTheta = randRange(rngState, CYBSSRDF_TRAIN_VIEW_COSINE_MIN, 1.0f);
     const float sinTheta = std::sqrt(std::max(0.0f, 1.0f - cosTheta * cosTheta));
     const float phi = kTwoPi * rand01(rngState);
     outViewLocal = {sinTheta * std::cos(phi), sinTheta * std::sin(phi), cosTheta};
