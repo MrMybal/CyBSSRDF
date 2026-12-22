@@ -25,6 +25,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -480,7 +481,7 @@ void testGpuBakingAndBacklitScene(cynnl::vk::HeadlessHost& host,
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     cynnl::vk::HeadlessHostOptions opts{};
     auto hostRes = cynnl::vk::HeadlessHost::create(opts);
@@ -496,13 +497,28 @@ int main() {
                 caps.supportsCoopVec ? 1 : 0, caps.canUseCoopMat16x16x16 ? 1 : 0,
                 caps.supportsDp4a ? 1 : 0, caps.supportsBufferDeviceAddress ? 1 : 0);
 
+    // Without an argument every group runs; otherwise those whose name contains one of the arguments.
+    // "library" also loads the programs of a build without embedded SPIR-V, so it always runs there.
+    uint32_t ran = 0u;
+    auto selected = [&](std::string_view name) {
+        bool on = (argc <= 1);
+        for (int i = 1; i < argc; ++i) {
+            on = on || name.find(argv[i]) != std::string_view::npos;
+        }
+        ran += on ? 1u : 0u;
+        return on;
+    };
+
     cybssrdf::vk::SpirvLibrary spirvLib;
-    testSpirvLibraryAndExternalContext(host, spirvLib);
+    if (selected("library") || !cybssrdf::vk::hasEmbeddedSpirv()) {
+        testSpirvLibraryAndExternalContext(host, spirvLib);
+    }
     const cybssrdf::vk::IShaderBinarySource* src = cybssrdf::vk::hasEmbeddedSpirv() ? nullptr : &spirvLib;
 
-    testCpuGpuParity(host, src);
-    testRandomWalkAndLossGpuParity(host, src);
-    testGpuBakingAndBacklitScene(host, src);
+    if (selected("inference")) testCpuGpuParity(host, src);
+    if (selected("walk-parity")) testRandomWalkAndLossGpuParity(host, src);
+    if (selected("bake-scene")) testGpuBakingAndBacklitScene(host, src);
+    CHECK(ran > 0u, "at least one test group matches the arguments");
 
     if (gFailures == 0) {
         std::printf("\nALL cybssrdf-tests-vulkan PASSED on %s!\n", caps.deviceName.c_str());

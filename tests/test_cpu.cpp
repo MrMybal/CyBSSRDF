@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -400,13 +401,32 @@ void testCpuBakingConvergence() {
 
 } // namespace
 
-int main() {
-    testSerializerCrc32();
-    testLobePdfIntegral();
-    testLossGradientFiniteDiff();
-    testWhiteFurnaceEnergyConservation();
-    testCyngineHooks();
-    testCpuBakingConvergence();
+int main(int argc, char** argv) {
+    // Without an argument every group runs; otherwise those whose name contains one of the arguments.
+    struct TestGroup {
+        const char* name;
+        void (*run)();
+    };
+    const TestGroup groups[] = {
+        {"serializer", testSerializerCrc32},
+        {"lobes", testLobePdfIntegral},
+        {"loss", testLossGradientFiniteDiff},
+        {"furnace", testWhiteFurnaceEnergyConservation},
+        {"hooks", testCyngineHooks},
+        {"bake", testCpuBakingConvergence},
+    };
+    uint32_t ran = 0u;
+    for (const TestGroup& g : groups) {
+        bool selected = (argc <= 1);
+        for (int i = 1; i < argc; ++i) {
+            selected = selected || std::string_view(g.name).find(argv[i]) != std::string_view::npos;
+        }
+        if (selected) {
+            g.run();
+            ++ran;
+        }
+    }
+    CHECK(ran > 0u, "at least one test group matches the arguments");
 
     if (gFailures == 0) {
         std::printf("\nALL cybssrdf-tests-cpu PASSED!\n");
