@@ -2,17 +2,19 @@
 
 Ces mesures ont été prises le 22 décembre 2026 sur la scène de CyBSSRDF 0.1.0, avec la marche aléatoire corrigée décrite dans [VERSION.fr.md](../VERSION.fr.md), sous Vulkan 1.4, avec des tampons DEVICE_LOCAL et des modèles Universal entraînés sur le GPU pendant 600 étapes. Le chronométrage utilise quatre échantillons par pixel en gros plan. La comparaison d’images utilise 512 échantillons pour la marche aléatoire, 32 pour Burley et le mode 1, et un pour le mode 2. Les temps dépendent de la charge et du pilote. Le [manuel](../Documentation/Documentation.html#/fr/compare/run) explique comment reproduire la comparaison.
 
-Les chiffres publiés avant cette date ne sont pas comparables : leur référence s’arrêtait après 16 rebonds et perdait de la lumière, et les réseaux apprenaient eux aussi sur des marches qui en perdaient.
+Les chiffres publiés avant cette date ne sont pas comparables : leur référence s’arrêtait après 16 rebonds et perdait de la lumière, et les réseaux apprenaient eux aussi sur des marches qui en perdaient, avec une perte qui les assombrissait encore.
 
 ## Précision par rapport à la marche aléatoire de référence (512 échantillons par pixel) (`640×360`)
 
 | Méthode | Scène entière · PSNR | Scène entière · RelMSE | Zone mince à contre-jour · PSNR | Zone mince à contre-jour · RelMSE |
 |--------|----------------:|------------------:|-----------------------:|-------------------------:|
 | Christensen-Burley analytique (dipôle) | 21.12 dB | 0.0642 | 11.55 dB | 0.4117 |
-| **CyBSSRDF Tiny (2×16) — Mode 1** | **29.13 dB (+8.01 dB)** | **0.0209 (divisée par 3.1)** | **31.62 dB (+20.07 dB)** | **0.0249 (divisée par 16.5)** |
-| **CyBSSRDF Balanced (2×32) — Mode 1** | **30.54 dB (+9.42 dB)** | **0.0166 (divisée par 3.9)** | **30.86 dB (+19.31 dB)** | **0.0333 (divisée par 12.4)** |
-| **CyBSSRDF Balanced (2×32) — Mode 2** | **30.51 dB (+9.39 dB)** | **0.0162 (divisée par 4.0)** | **29.40 dB (+17.85 dB)** | **0.0358 (divisée par 11.5)** |
-| **CyBSSRDF Ultra (3×48) — Mode 1** | **30.60 dB (+9.48 dB)** | **0.0169 (divisée par 3.8)** | **31.79 dB (+20.24 dB)** | **0.0317 (divisée par 13.0)** |
+| **CyBSSRDF Tiny (2×16) — Mode 1** | **28.42 dB (+7.30 dB)** | **0.0309 (divisée par 2.1)** | **31.83 dB (+20.28 dB)** | **0.0374 (divisée par 11.0)** |
+| **CyBSSRDF Balanced (2×32) — Mode 1** | **29.59 dB (+8.47 dB)** | **0.0239 (divisée par 2.7)** | **28.54 dB (+16.99 dB)** | **0.0675 (divisée par 6.1)** |
+| **CyBSSRDF Balanced (2×32) — Mode 2** | **29.48 dB (+8.36 dB)** | **0.0238 (divisée par 2.7)** | **28.07 dB (+16.52 dB)** | **0.0692 (divisée par 5.9)** |
+| **CyBSSRDF Ultra (3×48) — Mode 1** | **29.30 dB (+8.18 dB)** | **0.0260 (divisée par 2.5)** | **29.59 dB (+18.04 dB)** | **0.0549 (divisée par 7.5)** |
+
+La scène éclaire toute la lumière transmise depuis un seul point de sortie. Avec des marches exactes, ce raccourci est juste sur la lame mince mais 3 à 68 % trop lumineux sur le cylindre de cire : les chiffres à contre-jour mesurent donc aussi ce raccourci. Comparée à de longues marches sur 4 096 requêtes tirées au hasard, la lumière moyenne réfléchie et transmise par Balanced est juste à 2 % près après 600 étapes.
 
 ## Temps GPU par image — NVIDIA GeForce RTX 3090 (CoopVec + CoopMat + DP4a + BDA)
 

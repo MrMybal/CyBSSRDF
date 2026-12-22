@@ -2,17 +2,19 @@
 
 These measurements were taken on 22 December 2026 on the CyBSSRDF 0.1.0 scene, with the corrected random walk described in [VERSION.md](../VERSION.md). They use Vulkan 1.4, DEVICE_LOCAL buffers and Universal models trained for 600 steps on the GPU. The timed close-up uses four samples per pixel. The separate image comparison uses 512 samples for the random walk, 32 for Burley and Mode 1, and one for Mode 2. Timing varies with workload and driver. The [manual](../Documentation/Documentation.html#/en/compare/run) explains how to run a new comparison.
 
-Figures published before this date are not comparable: their reference stopped after 16 bounces and lost light, and the networks learned from walks that lost light too.
+Figures published before this date are not comparable: their reference stopped after 16 bounces and lost light, and the networks learned from walks that lost light too, with a loss that darkened them further.
 
 ## Visual Accuracy vs Random-Walk (512 SPP) Ground Truth (`640×360`)
 
 | Method | Full Scene PSNR | Full Scene RelMSE | Thin Backlit Zone PSNR | Thin Backlit Zone RelMSE |
 |--------|----------------:|------------------:|-----------------------:|-------------------------:|
 | Analytical Christensen-Burley (dipole) | 21.12 dB | 0.0642 | 11.55 dB | 0.4117 |
-| **CyBSSRDF Tiny (2×16) — Mode 1** | **29.13 dB (+8.01 dB)** | **0.0209 (3.1× lower)** | **31.62 dB (+20.07 dB)** | **0.0249 (16.5× lower)** |
-| **CyBSSRDF Balanced (2×32) — Mode 1** | **30.54 dB (+9.42 dB)** | **0.0166 (3.9× lower)** | **30.86 dB (+19.31 dB)** | **0.0333 (12.4× lower)** |
-| **CyBSSRDF Balanced (2×32) — Mode 2** | **30.51 dB (+9.39 dB)** | **0.0162 (4.0× lower)** | **29.40 dB (+17.85 dB)** | **0.0358 (11.5× lower)** |
-| **CyBSSRDF Ultra (3×48) — Mode 1** | **30.60 dB (+9.48 dB)** | **0.0169 (3.8× lower)** | **31.79 dB (+20.24 dB)** | **0.0317 (13.0× lower)** |
+| **CyBSSRDF Tiny (2×16) — Mode 1** | **28.42 dB (+7.30 dB)** | **0.0309 (2.1× lower)** | **31.83 dB (+20.28 dB)** | **0.0374 (11.0× lower)** |
+| **CyBSSRDF Balanced (2×32) — Mode 1** | **29.59 dB (+8.47 dB)** | **0.0239 (2.7× lower)** | **28.54 dB (+16.99 dB)** | **0.0675 (6.1× lower)** |
+| **CyBSSRDF Balanced (2×32) — Mode 2** | **29.48 dB (+8.36 dB)** | **0.0238 (2.7× lower)** | **28.07 dB (+16.52 dB)** | **0.0692 (5.9× lower)** |
+| **CyBSSRDF Ultra (3×48) — Mode 1** | **29.30 dB (+8.18 dB)** | **0.0260 (2.5× lower)** | **29.59 dB (+18.04 dB)** | **0.0549 (7.5× lower)** |
+
+The scene lights all the transmitted light from a single exit point. With exact walks, this is right on the thin wedge but 3 to 68 % too bright on the wax cylinder, so the backlit figures also measure this shortcut. Compared with long walks at 4,096 random queries, the mean reflected and transmitted light of Balanced is within 2 % after 600 steps.
 
 ## GPU Frame Time — NVIDIA GeForce RTX 3090 (CoopVec + CoopMat + DP4a + BDA)
 
