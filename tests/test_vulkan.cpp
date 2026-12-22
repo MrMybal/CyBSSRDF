@@ -205,6 +205,108 @@ void testCpuGpuParity(cynnl::vk::HeadlessHost& host, const cybssrdf::vk::IShader
     }
 }
 
+// The decode constants come from the model file: the GPU must decode with them, as the CPU does
+void testDecodeConstantsGpu(cynnl::vk::HeadlessHost& host, const cybssrdf::vk::IShaderBinarySource* shaderSrc) {
+    std::printf("[TEST-VK] Decoding with the constants of the model...\n");
+    using namespace cybssrdf;
+    const auto& ctx = host.ctx();
+    auto model = BssrdfModel::create(ModelPreset::Balanced, MaterialPreset::Universal, 2026ull).value();
+    vk::VkBssrdfSessionCreateInfo info{};
+    info.backend = Backend::NeuralAuto; // also prepares CoopVec where it exists
+    info.shaderSource = shaderSrc;
+    auto sess = vk::VkBssrdfSession::create(ctx, model, info).value(); // created with the default constants
+
+    constexpr uint32_t kSamples = 256u;
+    std::vector<LocalSurfaceQuery> queries(kSamples);
+    std::vector<float> features(static_cast<size_t>(kSamples) * kFeatureDim);
+    uint64_t rng = 0xB6ull;
+    for (uint32_t i = 0u; i < kSamples; ++i) {
+        GeometryParams geom{};
+        sampleTrainingQuery(MaterialPreset::Universal, rng, queries[i].optical, geom, queries[i].viewLocal);
+        queries[i].geom = describeGeometry(geom);
+        const auto f = packFeatures(queries[i]);
+        std::copy(f.begin(), f.end(), features.begin() + static_cast<size_t>(i) * kFeatureDim);
+    }
+    SceneRenderParams rp{};
+    rp.width = 96u;
+    rp.height = 54u;
+    rp.spp = 64u;
+    const size_t nPix = static_cast<size_t>(rp.width) * rp.height;
+    auto makeBuffer = [&](VkDeviceSize bytes) {
+        return cynnl::vk::GpuBuffer::create(
+            ctx, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT).value();
+    };
+    auto inBuf = makeBuffer(features.size() * sizeof(float));
+    auto outBuf = makeBuffer(features.size() * sizeof(float));
+    auto imgBuf = makeBuffer(nPix * 3u * sizeof(float));
+    auto maskBuf = makeBuffer(nPix * sizeof(uint32_t));
+    CHECK(inBuf.uploadHost(features.data(), features.size() * sizeof(float)).ok(), "upload features");
+
+    const DecodeConstants fromFile{0.20f, 0.40f, 3.0f, 0.995f};
+    std::vector<float> defaultImage(nPix * 3u);
+    for (const bool custom : {false, true}) {
+        if (custom) {
+            model.metadata().decode = fromFile;
+        }
+        // An upload can bring another model: its constants come along
+        CHECK(sess.uploadWeightsSync(host.queue(), host.commandPool(), model).ok(), "upload weights");
+        auto cpu = CpuBssrdfSession::create(&model).value();
+        std::vector<DecodedBssrdfParams> expected(kSamples);
+        CHECK(cpu.evalDecodedBatch(queries, expected).ok(), "CPU decoded evaluation");
+
+        for (uint32_t path = 0u; path < 4u; ++path) {
+            const bool useBda = (path & 1u) != 0u;
+            const bool coopVec = (path & 2u) != 0u;
+            if ((useBda && !sess.bdaInlineActive()) || (coopVec && !sess.coopVecInlineActive())) {
+                continue;
+            }
+            Status st = Status::success();
+            auto sub = host.submitAndWait([&](VkCommandBuffer cmd) {
+                st = sess.recordEvalInline(cmd, inBuf.slice(), outBuf.slice(), kSamples, useBda, true, coopVec);
+                ctx.barrierToHost(cmd);
+            });
+            std::vector<float> got(features.size());
+            CHECK(sub.ok() && st.ok() && outBuf.downloadHost(got.data(), got.size() * sizeof(float)).ok(), "decoded eval");
+            float worst = 0.0f;
+            for (uint32_t i = 0u; i < kSamples; ++i) {
+                const DecodedBssrdfParams& e = expected[i];
+                const std::array<float, kOutputDim> want = {
+                    e.lobes[0].weight, e.lobes[0].sigmaX, e.lobes[0].sigmaY, e.lobes[0].deltaX,
+                    e.lobes[1].weight, e.lobes[1].sigmaX, e.lobes[1].sigmaY, e.lobes[1].deltaX,
+                    e.frontReflectance.x, e.frontReflectance.y, e.frontReflectance.z,
+                    e.backlitTransmittance.x, e.backlitTransmittance.y, e.backlitTransmittance.z,
+                    e.farLobeFraction.x, e.farLobeFraction.z};
+                for (uint32_t o = 0u; o < kOutputDim; ++o) {
+                    worst = std::max(worst, std::abs(got[static_cast<size_t>(i) * kOutputDim + o] - want[o]));
+                }
+            }
+            std::printf("  %s constants, %-7s %-7s: largest CPU vs GPU gap %.5f\n", custom ? "custom " : "default",
+                        useBda ? "address" : "buffers", coopVec ? "CoopVec" : "FP16", worst);
+            CHECK(worst < 0.02f, "the GPU decodes with the constants of the model");
+        }
+
+        if (sess.bdaInlineActive()) {
+            Status st = Status::success();
+            auto sub = host.submitAndWait([&](VkCommandBuffer cmd) {
+                st = sess.recordRenderScene(cmd, imgBuf.slice(), maskBuf.slice(), rp, 2u, {}, false);
+                ctx.barrierToHost(cmd);
+            });
+            std::vector<float> image(nPix * 3u);
+            CHECK(sub.ok() && st.ok() && imgBuf.downloadHost(image.data(), image.size() * sizeof(float)).ok(), "scene");
+            if (custom) {
+                double change = 0.0; // same seed: only the constants differ
+                for (size_t i = 0u; i < image.size(); ++i) {
+                    change += std::abs(image[i] - defaultImage[i]) / static_cast<double>(image.size());
+                }
+                std::printf("  custom  constants, scene: mean change from the default ones %.5f\n", change);
+                CHECK(change > 1e-4, "the scene uses the constants of the model");
+            }
+            defaultImage = image;
+        }
+    }
+}
+
 // Runs the GPU reference walk on caller-supplied queries and returns one target per query.
 std::vector<cybssrdf::BssrdfTrainTarget> estimateOnGpu(cynnl::vk::HeadlessHost& host,
                                                        cybssrdf::vk::VkRandomWalkGenerator& rwGen,
@@ -918,6 +1020,7 @@ int main(int argc, char** argv) {
     const cybssrdf::vk::IShaderBinarySource* src = cybssrdf::vk::hasEmbeddedSpirv() ? nullptr : &spirvLib;
 
     if (selected("inference")) testCpuGpuParity(host, src);
+    if (selected("inference-decode")) testDecodeConstantsGpu(host, src);
     if (selected("walk-reference")) testReferenceWalkGpuCpu(host, src);
     if (selected("walk-energy")) testReferenceWalkEnergyGpu(host, src);
     if (selected("walk-scale")) testReferenceWalkScaleGpu(host, src);

@@ -37,6 +37,8 @@ CyBssrdfRealTimeResult shadeSkin(
 }
 ```
 
+`cybssrdfDefaultDecodeConstants()` convient à tous les modèles de `cybssrdf-bake`. Si vous modifiez les constantes de décodage dans les métadonnées du modèle, envoyez celles de `decodeConstants()` à votre shader et construisez la structure avec `cybssrdfMakeDecodeConstants(piMin, sigmaMin, deltaMax)`.
+
 Pour le tracé de chemins, appelez `cybssrdfSamplePathTrace(dec, cybssrdfReferenceMfp(q.optical), u0, u1, u2, u3)`. Pour la variante par liaisons, utilisez `inlineBindings()` et `CynnlInlineBuffers`. Le module séparé `cybssrdf_coopvec` exige un périphérique compatible. Vérifiez `coopVecInlineActive()` avant de le choisir.
 
 ## Charger le SPIR-V externe {#external}

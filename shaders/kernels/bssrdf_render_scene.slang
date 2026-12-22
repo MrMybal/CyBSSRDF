@@ -24,8 +24,10 @@ struct RenderScenePC {
     uint method;
     uint seed;
     uint closeupEar;
-    uint pad0;
-    CynnlInlineAddresses net; // 88 bytes -> total push constant = 120 bytes (<= 128)
+    float piMin; // decode constants of the model
+    float sigmaMin;
+    float deltaMax;
+    CynnlInlineAddresses net; // 88 bytes -> total push constant = 128 bytes, all that Vulkan guarantees
 };
 
 [[vk::push_constant]] ConstantBuffer<RenderScenePC> pc;
@@ -489,7 +491,7 @@ void mainRenderBssrdf(uint3 tid : SV_DispatchThreadID) {
     // Uniform subgroup control flow for inline neural BSSRDF evaluation:
     // Sky-only warps skip the MLP completely via WaveActiveAnyTrue(hit.hit), while silhouette
     // warps execute VK_NV_cooperative_vector uniformly across all lanes.
-    CyBssrdfDecodeConstants dc = cybssrdfDefaultDecodeConstants();
+    CyBssrdfDecodeConstants dc = cybssrdfMakeDecodeConstants(pc.piMin, pc.sigmaMin, pc.deltaMax);
     CyBssrdfDecodedParams dec = (CyBssrdfDecodedParams)0;
     if ((pc.method == 2u || pc.method == 3u) && WaveActiveAnyTrue(hit.hit)) {
         CynnlInlineEvalDesc desc = gDesc[0];

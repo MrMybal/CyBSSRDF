@@ -88,6 +88,17 @@ public struct CyBssrdfDecodeConstants {
     public float energyCap;
 };
 
+// Constants stored in the model file (VkBssrdfSession::decodeConstants). energyCap only matters for training.
+public CyBssrdfDecodeConstants cybssrdfMakeDecodeConstants(float piMin, float sigmaMin, float deltaMax) {
+    CyBssrdfDecodeConstants dc;
+    dc.piMin = piMin;
+    dc.sigmaMin = sigmaMin;
+    dc.deltaMax = deltaMax;
+    dc.energyCap = 0.995;
+    return dc;
+}
+
+// Those of cybssrdf-bake. Only valid for models baked with them.
 public CyBssrdfDecodeConstants cybssrdfDefaultDecodeConstants() {
     CyBssrdfDecodeConstants dc;
     dc.piMin = 0.05;

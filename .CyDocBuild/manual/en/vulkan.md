@@ -37,6 +37,8 @@ CyBssrdfRealTimeResult shadeSkin(
 }
 ```
 
+`cybssrdfDefaultDecodeConstants()` suits every model from `cybssrdf-bake`. If you change the decode constants in the model metadata, send those of `decodeConstants()` to your shader and build the structure with `cybssrdfMakeDecodeConstants(piMin, sigmaMin, deltaMax)`.
+
 For the path mode, use `cybssrdfSamplePathTrace(dec, cybssrdfReferenceMfp(q.optical), u0, u1, u2, u3)`. For a binding-based variant use `inlineBindings()` and `CynnlInlineBuffers`. The separate `cybssrdf_coopvec` module requires device support. Check `coopVecInlineActive()` before choosing it.
 
 ## Load external SPIR-V {#external}

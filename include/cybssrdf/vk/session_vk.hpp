@@ -68,6 +68,9 @@ public:
     [[nodiscard]] const cynnl::vk::InlineEvalDescBuffer& inlineDescBuffer() const noexcept { return inlineDesc_; }
     [[nodiscard]] Result<cynnl::vk::InlineInferAddresses> inlineAddresses() const;
     [[nodiscard]] cynnl::vk::InlineInferBindings inlineBindings() const;
+    // Constants of the last uploaded model. An external shader must fill CyBssrdfDecodeConstants with them, as
+    // cybssrdfDefaultDecodeConstants() only suits models baked with the default ones.
+    [[nodiscard]] const DecodeConstants& decodeConstants() const noexcept { return decode_; }
 
     // Batch inference via VkNetwork::recordInfer (supports FP16, DP4a, CoopMat, CoopVec).
     Status recordInferBatch(VkCommandBuffer cmd,
@@ -110,6 +113,7 @@ private:
     cynnl::vk::VkNetwork net_;
     cynnl::vk::InlineEvalDescBuffer inlineDesc_;
     cynnl::vk::InlineInferAddresses bdaAddrs_{};
+    DecodeConstants decode_{};
     cynnl::vk::DescriptorArena arena_;
     cynnl::vk::GpuBuffer dummyPreEval_;
 

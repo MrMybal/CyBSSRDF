@@ -24,10 +24,12 @@ struct alignas(8) EvalInlinePC {
     uint32_t sampleCount;
     uint32_t networkId;
     uint32_t outputDecoded;
-    uint32_t pad0;
+    float piMin; // decode constants of the model
+    float sigmaMin;
+    float deltaMax;
     cynnl::vk::InlineInferAddresses net;
 };
-static_assert(sizeof(EvalInlinePC) == 104, "EvalInlinePC layout must match Slang (104 bytes)");
+static_assert(sizeof(EvalInlinePC) == 112, "EvalInlinePC layout must match Slang (112 bytes)");
 
 struct alignas(8) RenderScenePC {
     uint32_t width;
@@ -37,10 +39,12 @@ struct alignas(8) RenderScenePC {
     uint32_t method;
     uint32_t seed;
     uint32_t closeupEar;
-    uint32_t pad0;
+    float piMin; // decode constants of the model
+    float sigmaMin;
+    float deltaMax;
     cynnl::vk::InlineInferAddresses net;
 };
-static_assert(sizeof(RenderScenePC) == 120, "RenderScenePC layout must match Slang (120 bytes)");
+static_assert(sizeof(RenderScenePC) == 128, "RenderScenePC must fill the 128 bytes that Vulkan guarantees");
 
 } // namespace
 
@@ -106,6 +110,7 @@ Result<VkBssrdfSession> VkBssrdfSession::create(const cynnl::vk::VkContext& ctx,
     VkBssrdfSession s;
     s.ctx_ = ctx;
     s.useEmaWeights_ = info.useEmaWeights;
+    s.decode_ = model.metadata().decode;
     s.shaderSource_ = info.shaderSource;
     s.net_ = std::move(netRes.value());
     s.inlineDesc_ = std::move(descBufRes.value());
@@ -221,6 +226,7 @@ Status VkBssrdfSession::recordUploadWeights(VkCommandBuffer cmd,
     if (auto st = net_.recordUploadFromCpu(cmd, model.network(), staging); !st.ok()) {
         return st;
     }
+    decode_ = model.metadata().decode;
     return inlineDesc_.update(net_, useEmaWeights_);
 }
 
@@ -231,6 +237,7 @@ Status VkBssrdfSession::uploadWeightsSync(VkQueue queue, VkCommandPool cmdPool, 
     if (auto st = net_.uploadFromCpu(queue, cmdPool, model.network()); !st.ok()) {
         return st;
     }
+    decode_ = model.metadata().decode;
     return inlineDesc_.update(net_, useEmaWeights_);
 }
 
@@ -273,6 +280,9 @@ Status VkBssrdfSession::recordEvalInline(VkCommandBuffer cmd,
     pc.sampleCount = sampleCount;
     pc.networkId = 0u;
     pc.outputDecoded = outputDecoded ? 1u : 0u;
+    pc.piMin = decode_.piMin;
+    pc.sigmaMin = decode_.sigmaMin;
+    pc.deltaMax = decode_.deltaMax;
     pc.net = bdaAddrs_;
 
     // Folded into rows beyond the workgroup limit of the device; the kernel rebuilds the query index
@@ -333,6 +343,9 @@ Status VkBssrdfSession::recordRenderScene(VkCommandBuffer cmd,
     pc.method = method;
     pc.seed = params.seed;
     pc.closeupEar = params.closeupEar ? 1u : 0u;
+    pc.piMin = decode_.piMin;
+    pc.sigmaMin = decode_.sigmaMin;
+    pc.deltaMax = decode_.deltaMax;
     pc.net = bdaAddrs_;
 
     cynnl::vk::ComputeKernel* kPtr = &kRenderSceneFp16_;

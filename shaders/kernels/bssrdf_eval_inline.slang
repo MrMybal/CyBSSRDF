@@ -17,7 +17,9 @@ struct EvalInlinePC {
     uint sampleCount;
     uint networkId;
     uint outputDecoded; // 0: raw 16 floats; 1: decoded Mode 2 / Mode 1 summary (16 floats)
-    uint pad0;
+    float piMin; // decode constants of the model
+    float sigmaMin;
+    float deltaMax;
     CynnlInlineAddresses net; // 88 bytes (used when CYBSSRDF_USE_BDA is defined)
 };
 
@@ -80,7 +82,8 @@ void mainEvalInline(uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_GroupTh
             gOut[outBase + o] = outVec[o];
         }
     } else {
-        CyBssrdfDecodedParams dec = cybssrdfDecodeOutputs(outVec, cybssrdfDefaultDecodeConstants());
+        CyBssrdfDecodedParams dec = cybssrdfDecodeOutputs(
+            outVec, cybssrdfMakeDecodeConstants(pc.piMin, pc.sigmaMin, pc.deltaMax));
         gOut[outBase + 0u]  = dec.lobe0.weight;
         gOut[outBase + 1u]  = dec.lobe0.sigmaX;
         gOut[outBase + 2u]  = dec.lobe0.sigmaY;
